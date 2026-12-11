@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Log\LoggerInterface;
 use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Tenancy\Application\Service\ConfigTenantRepository;
+use Semitexa\Tenancy\Domain\Enum\TenantStatus;
 
 /**
  * Found on a hosting server (Semitexa 1.1.31): adding a tenant with
@@ -77,6 +78,7 @@ final class UnknownTenantStatusTest extends TestCase
 
         self::assertNotNull($tenants->findActive('acme'));
         self::assertNull($tenants->findActive('typo'));
+        self::assertSame(TenantStatus::Suspended, $tenants->find('typo')?->status, 'registered, switched off, not dropped');
         $warnings = $this->warnings->getArrayCopy();
         self::assertCount(1, $warnings);
         self::assertStringContainsString('Tenant "typo" has status "actve"', $warnings[0] ?? '');
