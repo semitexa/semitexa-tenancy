@@ -80,11 +80,19 @@ final class TenantTest extends TestCase
         $this->assertSame(TenantStatus::Active, TenantStatus::normalize('  ACTIVE  '));
     }
 
+    /**
+     * A value that is no status threw a ValueError while the tenant list was
+     * read: `TENANT_X_STATUS=inactive` made every request of every tenant 500.
+     * It is read as Suspended: that tenant is not served, the others are.
+     */
     #[Test]
-    public function tenant_status_normalize_throws_for_invalid_value(): void
+    public function tenant_status_that_is_no_status_is_suspended(): void
     {
-        $this->expectException(\ValueError::class);
-
-        TenantStatus::normalize('invalid');
+        $this->assertSame(TenantStatus::Suspended, TenantStatus::normalize('invalid'));
+        $this->assertSame(TenantStatus::Suspended, TenantStatus::normalize(' Inactive '));
+        $this->assertSame(TenantStatus::Suspended, TenantStatus::normalize('disabled'));
+        $this->assertFalse(TenantStatus::isKnown('invalid'));
+        $this->assertTrue(TenantStatus::isKnown(' Inactive '));
+        $this->assertTrue(TenantStatus::isKnown('deleted'));
     }
 }

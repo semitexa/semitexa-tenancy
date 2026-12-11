@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- A tenant status that is not `active`, `suspended` or `deleted` (for example `TENANT_X_STATUS=inactive`) no longer makes every request of every tenant answer 500. `inactive` and `disabled` mean suspended. Any other value is also read as suspended, and the log names the tenant and the value. In every case that tenant is not served.
+
 ## v1.0.5
 
 ### Added
