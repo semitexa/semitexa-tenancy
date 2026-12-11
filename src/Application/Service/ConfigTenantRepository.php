@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Semitexa\Tenancy\Application\Service;
 
-use Semitexa\Tenancy\Domain\Enum\TenantStatus;
-
+use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Tenancy\Domain\Contract\TenantRepositoryInterface;
-
+use Semitexa\Tenancy\Domain\Enum\TenantStatus;
 use Semitexa\Tenancy\Domain\Model\Tenant;
 
 /**
@@ -37,7 +36,7 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
                 $this->tenants[$id] = new Tenant(
                     id: $id,
                     name: $data['name'] ?? $id,
-                    status: TenantStatus::normalize($data['status'] ?? null),
+                    status: self::status($id, $data['status'] ?? null),
                     config: $data['config'] ?? [],
                 );
             }
@@ -88,8 +87,27 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
             $this->tenants[$id] = new Tenant(
                 id: $id,
                 name: isset($parts[1]) ? trim($parts[1]) : $id,
-                status: TenantStatus::normalize(isset($parts[2]) ? trim($parts[2]) : null),
+                status: self::status($id, isset($parts[2]) ? trim($parts[2]) : null),
             );
         }
+    }
+
+    /** The configured status; a value that is none is not served, and said in the log. */
+    private static function status(string|int $id, mixed $value): TenantStatus
+    {
+        if ($value instanceof TenantStatus) {
+            return $value;
+        }
+        $value = is_string($value) ? $value : null;
+        if ($value !== null && !TenantStatus::isKnown($value)) {
+            StaticLoggerBridge::warning('tenancy', sprintf(
+                'Tenant "%s" has status "%s", which is none of %s (inactive and disabled mean suspended): it is not served.',
+                (string) $id,
+                $value,
+                implode(', ', array_map(static fn (TenantStatus $case): string => $case->value, TenantStatus::cases())),
+            ));
+        }
+
+        return TenantStatus::normalize($value);
     }
 }
