@@ -6,6 +6,9 @@ namespace Semitexa\Tenancy\Tests\Unit\Context;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Tenant\Layer\LocaleLayer;
+use Semitexa\Core\Tenant\Layer\LocaleValue;
+use Semitexa\Core\Tenant\Layer\OrganizationValue;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Exception\TenantRequiredException;
 
@@ -112,5 +115,34 @@ final class TenantContextTest extends TestCase
         $this->assertSame('tenant-1', $context->tenantId);
         $this->assertSame('header', $context->strategy);
         $this->assertSame('X-Tenant-ID', $context->source);
+    }
+
+    /**
+     * Review, tenancy#45: only default() itself stands for "nothing was resolved". Whether a context
+     * is that is not found out by building the environment's defaults, which a wrong value throws from.
+     */
+    #[Test]
+    public function another_tenant_keeps_resolved_layers_whatever_the_environments_defaults_are(): void
+    {
+        $locale = getenv('TENANCY_DEFAULT_LOCALE');
+        $resolved = new TenantContext(new OrganizationValue('default'), LocaleValue::fromCode('uk'));
+        $unresolved = TenantContext::default();
+        $touched = TenantContext::default();
+        $touched->setLayer(new LocaleLayer(), LocaleValue::fromCode('uk'));
+        putenv('TENANCY_DEFAULT_LOCALE=english');
+        try {
+            $seen = array_map(static function (TenantContext $context): array {
+                $acme = $context->withTenant('acme', 'host');
+
+                return [$acme->getTenantId(), $acme->hasLayer(new LocaleLayer()), $acme->getLayer(new LocaleLayer())?->rawValue()];
+            }, ['resolved' => $resolved, 'unresolved' => $unresolved, 'touched' => $touched]);
+        } finally {
+            putenv($locale === false ? 'TENANCY_DEFAULT_LOCALE' : 'TENANCY_DEFAULT_LOCALE=' . $locale);
+        }
+
+        self::assertSame(
+            ['resolved' => ['acme', true, 'uk'], 'unresolved' => ['acme', false, LocaleValue::default()->rawValue()], 'touched' => ['acme', true, 'uk']],
+            $seen,
+        );
     }
 }

@@ -25,6 +25,9 @@ final class TenantContext implements TenantContextInterface
 {
     private array $layers = [];
 
+    /** Whether this is {@see default()} as it was made: nothing was resolved. */
+    private bool $unresolved = false;
+
     private string $strategy = 'none';
     private ?string $source = null;
 
@@ -54,11 +57,13 @@ final class TenantContext implements TenantContextInterface
 
     public function setLayer(TenantLayerInterface $layer, TenantLayerValueInterface $value): void
     {
+        $this->unresolved = false;
         $this->layers[$layer->id()] = $value;
     }
 
     public function setLayers(TenantLayerValueInterface ...$layers): void
     {
+        $this->unresolved = false;
         foreach ($layers as $layer) {
             $this->layers[$layer->layer()->id()] = $layer;
         }
@@ -69,11 +74,14 @@ final class TenantContext implements TenantContextInterface
         $locale = EnvReader::get('TENANCY_DEFAULT_LOCALE');
         $environment = EnvReader::get('TENANCY_DEFAULT_ENVIRONMENT');
 
-        return new self(
+        $context = new self(
             new OrganizationValue('default', 'Default Organization'),
             $locale !== '' ? LocaleValue::fromCode($locale) : LocaleValue::default(),
             $environment !== '' ? EnvironmentValue::fromValue($environment) : EnvironmentValue::prod(),
         );
+        $context->unresolved = true;
+
+        return $context;
     }
 
     /**
@@ -96,7 +104,7 @@ final class TenantContext implements TenantContextInterface
     public function withTenant(string $tenantId, string $strategy, ?string $source = null): self
     {
         $context = self::fromResolution($tenantId, $strategy, $source);
-        if ($this->layers != self::default()->layers) {
+        if (!$this->unresolved) {
             $context->layers += $this->layers;
         }
 
