@@ -35,8 +35,8 @@ use Semitexa\Tenancy\Application\Service\EnvReader;
  * the full resolution chain, repository, and handler.
  *
  * A host that keeps its tenants elsewhere passes its own repository, asked on every request.
- * When that repository is also a {@see TenantHostLookupInterface}, it says whose host a request
- * came to as well.
+ * When that repository is also a {@see TenantHostLookupInterface}, it alone says whose host a
+ * request came to.
  */
 final class TenancyBootstrapper implements TenancyBootstrapperInterface
 {

@@ -7,6 +7,7 @@ namespace Semitexa\Tenancy\Application\Service\Resolver\Strategy;
 use Semitexa\Tenancy\Domain\Contract\TenantResolverStrategyInterface;
 
 use Semitexa\Core\Request;
+use Semitexa\Tenancy\Application\Service\Resolver\RequestHost;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Application\Service\TenantIdSanitizer;
 
@@ -18,6 +19,12 @@ final class SubdomainStrategy implements TenantResolverStrategyInterface
 
     public function resolve(Request $request): ?TenantContext
     {
+        // Without a base domain there are no subdomains: the suffix below would be a bare dot, and
+        // `Host: acme.` would open the tenant acme.
+        if ($this->baseDomain === '') {
+            return null;
+        }
+
         // Read the host from the request's Host header. Under Swoole the host header
         // is in $request->headers['host'] and never in $request->server['HTTP_HOST'],
         // so reading from getServer() would always miss in real traffic.
@@ -40,6 +47,7 @@ final class SubdomainStrategy implements TenantResolverStrategyInterface
             }
         }
 
+        $host = RequestHost::normalize($host) ?? '';
         if ($host === '' || $host === $this->baseDomain) {
             return null;
         }

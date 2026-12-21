@@ -103,6 +103,19 @@ final class TenantContext implements TenantContextInterface
         return $context;
     }
 
+    /** This context with no tenant, its other layers kept. */
+    public function withoutTenant(): self
+    {
+        if ($this->isDefault()) {
+            return $this;
+        }
+        /** @var array<string, TenantLayerValueInterface> $layers */
+        $layers = $this->layers;
+        unset($layers[(new OrganizationLayer())->id()]);
+
+        return $layers === [] ? self::default() : new self(...array_values($layers));
+    }
+
     /**
      * Organization layer value (tenant id) for backward compatibility.
      * Prefer getLayer(OrganizationLayer())->rawValue() in new code.

@@ -6,7 +6,10 @@ namespace Semitexa\Tenancy\Application\Service\Resolver;
 
 use Semitexa\Core\Request;
 
-/** The host a request came to, lowercase and without its port: the form hosts are compared in. */
+/**
+ * The host a request came to, lowercase and without its port: the form hosts are compared in.
+ * `site.test.` is `site.test`: the dot only says the name is complete.
+ */
 final class RequestHost
 {
     public static function of(Request $request): ?string
@@ -39,7 +42,7 @@ final class RequestHost
 
             $host = substr($host, 0, $endBracketPos + 1);
         } else {
-            $host = explode(':', $host, 2)[0];
+            $host = rtrim(explode(':', $host, 2)[0], '.');
         }
 
         return $host === '' ? null : $host;

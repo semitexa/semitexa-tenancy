@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace Semitexa\Tenancy\Tests\Unit\Resolution;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Discovery\ClassDiscovery;
+use Semitexa\Core\Lifecycle\CarriedContext;
+use Semitexa\Core\Lifecycle\PerRequestStateRegistry;
 use Semitexa\Core\Lifecycle\TestStateResetRegistry;
 use Semitexa\Core\Request;
+use Semitexa\Core\Support\CoroutineLocal;
+use Semitexa\Core\Tenant\DefaultTenantContextStore;
 use Semitexa\Core\Tenant\Layer\LocaleLayer;
 use Semitexa\Core\Tenant\Layer\LocaleValue;
 use Semitexa\Core\Tenant\Layer\OrganizationValue;
@@ -23,13 +28,13 @@ use Semitexa\Tenancy\Application\Service\EnvironmentTenantRepository;
 use Semitexa\Tenancy\Application\Service\Resolver\HostLookupTenantResolver;
 use Semitexa\Tenancy\Application\Service\TenancyBootstrapper;
 use Semitexa\Tenancy\Application\Service\TenancyBootstrapperFactory;
+use Semitexa\Tenancy\Application\Service\TenancyLayersProvider;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Context\TenantContextStore;
 use Semitexa\Tenancy\Domain\Contract\TenantHostLookupInterface;
 use Semitexa\Tenancy\Domain\Contract\TenantRepositoryInterface;
 use Semitexa\Tenancy\Domain\Contract\TenantResolverInterface;
 use Semitexa\Tenancy\Domain\Enum\TenantStatus;
-use Semitexa\Tenancy\Domain\Model\LayerDefinition;
 use Semitexa\Tenancy\Domain\Model\Tenant;
 
 /** tk-tenancy-host-tenant-repository: a host's own repository decides, on every request. */
@@ -38,30 +43,45 @@ final class HostOwnedTenantRepositoryTest extends TestCase
     /** @var array<string, string|false> */
     private array $savedEnv = [];
 
-    /** @var list<LayerDefinition>|null */
-    private ?array $savedLayers = null;
+    /** What resolving a tenant writes for the whole process: every static of these is put back. */
+    private const PROCESS_STATE = [
+        TenancyBootstrapper::class,
+        TenantContextStore::class,
+        DefaultTenantContextStore::class,
+        PerRequestStateRegistry::class,
+        TestStateResetRegistry::class,
+        CarriedContext::class,
+        CoroutineLocal::class,
+    ];
+
+    /** @var list<array{\ReflectionProperty, mixed}> */
+    private array $savedState = [];
 
     protected function setUp(): void
     {
-        foreach (['TENANTS', 'TENANCY_STRATEGY', 'TENANCY_REQUIRED'] as $key) {
+        foreach (['TENANTS', 'TENANCY_STRATEGY', 'TENANCY_REQUIRED', 'TENANCY_BASE_DOMAIN'] as $key) {
             $this->savedEnv[$key] = getenv($key);
         }
         putenv('TENANTS=env-site:Env site:active');
         putenv('TENANCY_STRATEGY=query');
         putenv('TENANCY_REQUIRED=false');
-        /** @var list<LayerDefinition>|null $layers */
-        $layers = self::layers()->getValue();
-        $this->savedLayers = $layers;
+        foreach (self::PROCESS_STATE as $class) {
+            foreach ((new \ReflectionClass($class))->getProperties(\ReflectionProperty::IS_STATIC) as $property) {
+                $this->savedState[] = [$property, $property->getValue()];
+            }
+        }
         self::layers()->setValue(null, []);
     }
 
     protected function tearDown(): void
     {
-        self::layers()->setValue(null, $this->savedLayers);
         foreach ($this->savedEnv as $key => $value) {
             putenv($value === false ? $key : $key . '=' . $value);
         }
         TenantContextStore::shared()->clear();
+        foreach ($this->savedState as [$property, $value]) {
+            $property->setValue(null, $value);
+        }
     }
 
     #[Test]
@@ -122,9 +142,45 @@ final class HostOwnedTenantRepositoryTest extends TestCase
         $unknown = $resolver->resolve($this->request('other.test'));
 
         self::assertSame(
-            ['new-site', 'uk', 'env-site'],
-            [$known->getTenantId(), $known->getLayer(new LocaleLayer())?->rawValue(), $unknown->getTenantId()],
+            ['new-site', 'uk', 'default', 'uk'],
+            [$known->getTenantId(), $known->getLayer(new LocaleLayer())?->rawValue(), $unknown->getTenantId(), $unknown->getLayer(new LocaleLayer())?->rawValue()],
         );
+    }
+
+    /**
+     * Security review of tenancy#45: with the layers a real site resolves through, a host the
+     * repository does not own opened a tenant by its id, `<id>.<base domain>` or a bare `<id>.`.
+     */
+    #[Test]
+    #[DataProvider('baseDomains')]
+    public function no_other_host_opens_a_tenant_by_its_id(string $baseDomain): void
+    {
+        putenv('TENANCY_BASE_DOMAIN=' . $baseDomain);
+        self::layers()->setValue(null, (new TenancyLayersProvider())->layers());
+        $sites = new RuntimeTenants();
+        $sites->add('17', 'shop.test');
+        $sites->add('18', 'hidden.test');
+        $store = new TenantContextStore();
+        $tenancy = (new TenancyBootstrapperFactory())->create($this->container($store, $sites));
+
+        $served = [];
+        foreach (['shop.test', 'SHOP.test.:443', '18.', '18.:80', '18.cloud.test', '18.cloud.test, x', 'other.test'] as $host) {
+            self::assertNull($tenancy->resolve($this->request($host)));
+            $served[$host] = TenantContextAccess::tenantId($store->tryGet());
+            $store->clear();
+        }
+
+        self::assertSame(
+            ['shop.test' => '17', 'SHOP.test.:443' => '17', '18.' => null, '18.:80' => null, '18.cloud.test' => null, '18.cloud.test, x' => null, 'other.test' => null],
+            $served,
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function baseDomains(): iterable
+    {
+        yield 'a base domain' => ['cloud.test'];
+        yield 'none' => [''];
     }
 
     #[Test]
@@ -132,6 +188,7 @@ final class HostOwnedTenantRepositoryTest extends TestCase
     {
         $sites = new RuntimeTenants();
         $sites->add('a.cme', 'dotted.test');
+        $sites->add('default', 'root.test', TenantStatus::Suspended);
         $resolver = new HostLookupTenantResolver($sites, new class implements TenantResolverInterface {
             public function resolve(Request $request): TenantContext
             {
@@ -144,9 +201,14 @@ final class HostOwnedTenantRepositoryTest extends TestCase
         }
         self::assertSame(['ok.test', '[::1]'], $sites->asked);
 
-        $this->expectException(\UnexpectedValueException::class);
-        $this->expectExceptionMessage('The host "dotted.test" belongs to tenant "a.cme", which is no tenant id');
-        $resolver->resolve($this->request('dotted.test'));
+        foreach (['dotted.test' => 'a.cme', 'root.test' => 'default'] as $host => $id) {
+            try {
+                $resolver->resolve($this->request($host));
+                self::fail($host . ' was given a tenant');
+            } catch (\UnexpectedValueException $e) {
+                self::assertStringStartsWith(sprintf('The host "%s" belongs to tenant "%s", which is no tenant id: ', $host, $id), $e->getMessage());
+            }
+        }
     }
 
     #[Test]

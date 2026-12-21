@@ -66,15 +66,17 @@ class TenantRunCommand extends BaseCommand
         $previous = $this->swapFallback($context);
         $previousEventContext = $previous instanceof TenantContext ? $previous : TenantContext::default();
 
-        $this->events->dispatch(new TenantSwitched(
-            previous: $previousEventContext,
-            current: $context,
-        ));
+        $application = $this->getApplication();
+        $autoExit = $application?->isAutoExitEnabled() ?? false;
 
-        $io->text(sprintf('Running in tenant context: %s (%s)', $tenant->name, $tenant->id));
-
+        // From here on everything is undone: a listener that throws must not leave the tenant set.
         try {
-            $application = $this->getApplication();
+            $this->events->dispatch(new TenantSwitched(
+                previous: $previousEventContext,
+                current: $context,
+            ));
+
+            $io->text(sprintf('Running in tenant context: %s (%s)', $tenant->name, $tenant->id));
 
             if ($application === null) {
                 $io->error('Could not access the console application.');
@@ -83,8 +85,13 @@ class TenantRunCommand extends BaseCommand
 
             $commandInput = new StringInput(implode(' ', $cmdParts));
 
+            // An application that exits after a command would end the process here, inside the
+            // nested one, and never leave the tenant. The outer run exits with this same status.
+            $application->setAutoExit(false);
+
             return $application->run($commandInput, $output);
         } finally {
+            $application?->setAutoExit($autoExit);
             $this->swapFallback($previous);
 
             $this->events->dispatch(new TenantSwitched(

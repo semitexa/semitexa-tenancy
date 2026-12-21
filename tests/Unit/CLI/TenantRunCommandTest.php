@@ -155,6 +155,55 @@ final class TenantRunCommandTest extends TestCase
         $this->assertSame([['default', 'acme'], ['acme', 'default']], $this->switches);
     }
 
+    /**
+     * Review, tenancy#45: bin/semitexa exits after a command. The nested run must not, or the
+     * process ends inside it and the tenant is never left.
+     */
+    #[Test]
+    public function the_nested_command_does_not_end_the_process(): void
+    {
+        $command = $this->command(new ConfigTenantRepository(['tenants_compact' => 'acme:Acme Corp:active']));
+        // Records instead of running: a real run with auto-exit on would end the test process.
+        $app = new class extends Application {
+            /** @var list<bool> */
+            public array $autoExitDuringRun = [];
+
+            public function run(?InputInterface $input = null, ?OutputInterface $output = null): int
+            {
+                $this->autoExitDuringRun[] = $this->isAutoExitEnabled();
+
+                return 3;
+            }
+        };
+        $app->add($command);
+        $tester = new CommandTester($command);
+
+        $this->assertSame(3, $tester->execute(['tenant' => 'acme', 'cmd' => ['list']]));
+        $this->assertSame([[false], true], [$app->autoExitDuringRun, $app->isAutoExitEnabled()]);
+        $this->assertSame([['default', 'acme'], ['acme', 'default']], $this->switches);
+    }
+
+    /** Review, tenancy#45: a listener that throws on the way in leaves no tenant behind. */
+    #[Test]
+    public function a_listener_that_throws_on_entry_does_not_leave_the_tenant_set(): void
+    {
+        $command = $this->command(new ConfigTenantRepository(['tenants_compact' => 'acme:Acme Corp:active']));
+        $this->throwOnEntering = 'acme';
+        (new Application())->add($command);
+
+        try {
+            (new CommandTester($command))->execute(['tenant' => 'acme', 'cmd' => ['list']]);
+            $this->fail('the listener\'s failure was swallowed');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('listener failed', $e->getMessage());
+        }
+
+        $this->assertNull(TenantContextStore::shared()->tryGet());
+        $this->assertSame([['acme', 'default']], $this->switches);
+    }
+
+    private ?string $throwOnEntering = null;
+
     /** @var list<array{string, string}> from => to */
     private array $switches = [];
 
@@ -163,6 +212,9 @@ final class TenantRunCommandTest extends TestCase
         $events = $this->createStub(EventDispatcherInterface::class);
         $events->method('dispatch')->willReturnCallback(function (object $event): void {
             if ($event instanceof TenantSwitched) {
+                if (self::tenantOf($event->current) === $this->throwOnEntering) {
+                    throw new \RuntimeException('listener failed');
+                }
                 $this->switches[] = [self::tenantOf($event->previous), self::tenantOf($event->current)];
             }
         });
