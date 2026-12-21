@@ -94,10 +94,15 @@ class TenantRunCommand extends BaseCommand
             $application?->setAutoExit($autoExit);
             $this->swapFallback($previous);
 
-            $this->events->dispatch(new TenantSwitched(
-                previous: $context,
-                current: $previousEventContext,
-            ));
+            try {
+                $this->events->dispatch(new TenantSwitched(
+                    previous: $context,
+                    current: $previousEventContext,
+                ));
+            } catch (\Throwable $e) {
+                // The command has done its work: its status stays, or someone would run it again.
+                $io->warning(sprintf('Left the tenant context, but a listener of TenantSwitched failed: %s', $e->getMessage()));
+            }
         }
     }
 

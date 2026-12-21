@@ -50,6 +50,21 @@ final class DomainStrategyTest extends TestCase
         $this->assertSame('demo.semitexa.test', $context->source);
     }
 
+    /** Review, tenancy#45: both spellings are one host, and the plain one's owner keeps it in either order. */
+    #[Test]
+    public function of_two_tenants_on_one_host_the_plain_spelling_keeps_it(): void
+    {
+        $owners = [];
+        foreach ([['shop.test' => 'plain', 'shop.test.' => 'dotted'], ['shop.test.' => 'dotted', 'shop.test' => 'plain']] as $map) {
+            foreach (['shop.test', 'shop.test.'] as $host) {
+                $owners[] = (new DomainStrategy($map))->resolve($this->makeRequest($host))?->tenantId;
+            }
+        }
+        $owners[] = (new DomainStrategy(['shop.test.' => 'dotted']))->resolve($this->makeRequest('shop.test'))?->tenantId;
+
+        $this->assertSame(['plain', 'plain', 'plain', 'plain', 'dotted'], $owners);
+    }
+
     private function makeRequest(string $host): Request
     {
         return new Request(

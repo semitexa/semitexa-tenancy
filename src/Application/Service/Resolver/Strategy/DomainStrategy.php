@@ -23,11 +23,17 @@ final class DomainStrategy implements TenantResolverStrategyInterface
     {
         $normalized = [];
 
-        foreach ($domainToTenant as $domain => $tenantId) {
-            $domain = RequestHost::normalize($domain);
+        foreach ($domainToTenant as $written => $tenantId) {
+            $written = (string) $written;
+            $domain = RequestHost::normalize($written);
             $tenantId = TenantIdSanitizer::sanitize($tenantId);
 
             if ($domain === null || $tenantId === null) {
+                continue;
+            }
+
+            // Two tenants configured as `site.test` and `site.test.`: the plain spelling's owner keeps the host.
+            if ($written !== $domain && isset($normalized[$domain])) {
                 continue;
             }
 

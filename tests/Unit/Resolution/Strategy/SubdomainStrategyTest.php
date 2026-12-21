@@ -237,6 +237,18 @@ final class SubdomainStrategyTest extends TestCase
      * Build a Request matching the shape RequestFactory::fromSwoole() produces:
      * the Host header lives in $headers['host'] (lowercased), never in $server.
      */
+    /** Review, tenancy#45: `TENANCY_BASE_DOMAIN=example.com.` is example.com, as it is in a request. */
+    #[Test]
+    public function a_base_domain_is_compared_the_way_a_host_is(): void
+    {
+        $strategy = new SubdomainStrategy(baseDomain: 'Example.com.');
+
+        $this->assertSame(
+            ['acme', 'acme', null, null],
+            array_map(fn (string $host): ?string => $strategy->resolve($this->makeRequest(host: $host))?->tenantId, ['acme.example.com', 'acme.example.com.', 'example.com', 'acme.other.com']),
+        );
+    }
+
     private function makeRequest(string $host = ''): Request
     {
         return new Request(

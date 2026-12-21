@@ -10,6 +10,10 @@ use Semitexa\Tenancy\Application\Console\Command\TenantRunCommand;
 use Semitexa\Tenancy\Context\CoroutineContextStore;
 use Semitexa\Tenancy\Application\Service\ConfigTenantRepository;
 use Semitexa\Core\Event\EventDispatcherInterface;
+use Semitexa\Core\Lifecycle\CarriedContext;
+use Semitexa\Core\Lifecycle\PerRequestStateRegistry;
+use Semitexa\Core\Support\CoroutineLocal;
+use Semitexa\Core\Tenant\DefaultTenantContextStore;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Context\TenantContextStore;
 use Semitexa\Tenancy\Domain\Event\TenantSwitched;
@@ -21,9 +25,33 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class TenantRunCommandTest extends TestCase
 {
+    /** What a run writes for the whole process: every static of these is put back. */
+    private const PROCESS_STATE = [
+        TenantContextStore::class,
+        DefaultTenantContextStore::class,
+        PerRequestStateRegistry::class,
+        CarriedContext::class,
+        CoroutineLocal::class,
+    ];
+
+    /** @var list<array{\ReflectionProperty, mixed}> */
+    private array $savedState = [];
+
+    protected function setUp(): void
+    {
+        foreach (self::PROCESS_STATE as $class) {
+            foreach ((new \ReflectionClass($class))->getProperties(\ReflectionProperty::IS_STATIC) as $property) {
+                $this->savedState[] = [$property, $property->getValue()];
+            }
+        }
+    }
+
     protected function tearDown(): void
     {
         CoroutineContextStore::clearFallback();
+        foreach ($this->savedState as [$property, $value]) {
+            $property->setValue(null, $value);
+        }
     }
 
     #[Test]
@@ -200,6 +228,21 @@ final class TenantRunCommandTest extends TestCase
 
         $this->assertNull(TenantContextStore::shared()->tryGet());
         $this->assertSame([['acme', 'default']], $this->switches);
+    }
+
+    /** Review, tenancy#45: the nested command's work is done; a failing listener must not make it look undone. */
+    #[Test]
+    public function a_listener_that_throws_on_leaving_does_not_change_the_commands_status(): void
+    {
+        $command = $this->command(new ConfigTenantRepository(['tenants_compact' => 'acme:Acme Corp:active']));
+        $this->throwOnEntering = 'default';
+        (new Application())->add($command);
+        $tester = new CommandTester($command);
+
+        $this->assertSame(0, $tester->execute(['tenant' => 'acme', 'cmd' => ['list']]));
+        $this->assertStringContainsString('a listener of TenantSwitched failed: listener failed', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
+        $this->assertNull(TenantContextStore::shared()->tryGet());
+        $this->assertSame([['default', 'acme']], $this->switches);
     }
 
     private ?string $throwOnEntering = null;

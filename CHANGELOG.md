@@ -15,7 +15,7 @@
 - With no `TENANCY_BASE_DOMAIN`, a request with `Host: acme.` (a name with only a trailing dot) opened the tenant `acme`. Now it opens none.
 
 ### Fixed
-- A host with a trailing dot (`site.test.`) is the same host as without it. It was served with no tenant.
+- A host with a trailing dot (`site.test.`) is the same host as without it. It was served with no tenant. The same goes for a dot in `TENANCY_BASE_DOMAIN` and in a tenant's domain; when two tenants have the two spellings, the one without the dot keeps the host.
 - `tenant:run` dispatches `TenantSwitched` when it enters the tenant and when it leaves. From the console it never did: the command was built without the event dispatcher, and the process ended inside the nested command, before the tenant was left.
 
 ## 2026.12.11.2245 — 2026-12-11

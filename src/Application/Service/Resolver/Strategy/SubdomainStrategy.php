@@ -13,9 +13,13 @@ use Semitexa\Tenancy\Application\Service\TenantIdSanitizer;
 
 final class SubdomainStrategy implements TenantResolverStrategyInterface
 {
-    public function __construct(
-        private readonly string $baseDomain,
-    ) {}
+    private readonly string $baseDomain;
+
+    public function __construct(string $baseDomain)
+    {
+        // Compared with a normalized host, so written like one: `cloud.test.` is `cloud.test`.
+        $this->baseDomain = RequestHost::normalize($baseDomain) ?? '';
+    }
 
     public function resolve(Request $request): ?TenantContext
     {
