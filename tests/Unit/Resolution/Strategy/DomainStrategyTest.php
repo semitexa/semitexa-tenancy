@@ -55,7 +55,7 @@ final class DomainStrategyTest extends TestCase
     public function of_two_tenants_on_one_host_the_plain_spelling_keeps_it(): void
     {
         $owners = [];
-        foreach ([['shop.test' => 'plain', 'shop.test.' => 'dotted'], ['shop.test.' => 'dotted', 'shop.test' => 'plain']] as $map) {
+        foreach ([['Shop.test' => 'plain', 'shop.test.' => 'dotted'], ['shop.test.' => 'dotted', 'Shop.test' => 'plain']] as $map) {
             foreach (['shop.test', 'shop.test.'] as $host) {
                 $owners[] = (new DomainStrategy($map))->resolve($this->makeRequest($host))?->tenantId;
             }

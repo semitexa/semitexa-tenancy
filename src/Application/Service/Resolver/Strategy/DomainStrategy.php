@@ -33,7 +33,7 @@ final class DomainStrategy implements TenantResolverStrategyInterface
             }
 
             // Two tenants configured as `site.test` and `site.test.`: the plain spelling's owner keeps the host.
-            if ($written !== $domain && isset($normalized[$domain])) {
+            if (isset($normalized[$domain]) && str_ends_with(explode(':', trim($written), 2)[0], '.')) {
                 continue;
             }
 
