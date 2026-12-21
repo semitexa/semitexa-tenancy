@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Semitexa\Tenancy\Application\Service;
 
+use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Attribute\SatisfiesServiceContract;
 use Semitexa\Core\HttpResponse;
 use Semitexa\Core\Request;
 use Semitexa\Core\Tenant\TenancyBootstrapperInterface;
 use Semitexa\Tenancy\Context\TenantContextStore;
+use Semitexa\Tenancy\Domain\Contract\TenantRepositoryInterface;
 
 /**
  * Container-managed face of the tenancy bootstrapper — the sibling of
@@ -28,6 +30,9 @@ use Semitexa\Tenancy\Context\TenantContextStore;
 #[SatisfiesServiceContract(of: TenancyBootstrapperInterface::class)]
 final class ContainerTenancyBootstrapper implements TenancyBootstrapperInterface
 {
+    #[InjectAsReadonly(optional: true)]
+    protected TenantRepositoryInterface $tenants;
+
     private ?TenancyBootstrapper $inner = null;
 
     public function isEnabled(): bool
@@ -42,6 +47,9 @@ final class ContainerTenancyBootstrapper implements TenancyBootstrapperInterface
 
     private function inner(): TenancyBootstrapper
     {
-        return $this->inner ??= new TenancyBootstrapper(TenantContextStore::shared());
+        return $this->inner ??= new TenancyBootstrapper(
+            TenantContextStore::shared(),
+            repository: $this->tenants ?? null,
+        );
     }
 }

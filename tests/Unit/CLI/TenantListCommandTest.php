@@ -20,7 +20,7 @@ final class TenantListCommandTest extends TestCase
             'tenants_compact' => 'acme:Acme Corp:active,globex:Globex Inc:suspended',
         ]);
 
-        $command = new TenantListCommand($repo);
+        $command = $this->command($repo);
         $app = new Application();
         $app->add($command);
 
@@ -43,7 +43,7 @@ final class TenantListCommandTest extends TestCase
     {
         $repo = new ConfigTenantRepository([]);
 
-        $command = new TenantListCommand($repo);
+        $command = $this->command($repo);
         $app = new Application();
         $app->add($command);
 
@@ -53,5 +53,14 @@ final class TenantListCommandTest extends TestCase
         $output = $tester->getDisplay();
         $this->assertStringContainsString('No tenants registered', $output);
         $this->assertSame(0, $tester->getStatusCode());
+    }
+
+    /** As console boot builds it: no constructor arguments, then the injected property. */
+    private function command(ConfigTenantRepository $tenants): TenantListCommand
+    {
+        $command = new TenantListCommand();
+        (new \ReflectionProperty($command, 'tenants'))->setValue($command, $tenants);
+
+        return $command;
     }
 }

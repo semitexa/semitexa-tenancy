@@ -22,7 +22,8 @@ Depends on Core. Depended on by ORM, Cache, Search, Media, Scheduler, Workflow, 
 - `TenantResolverChain` composable resolver ordering
 - Multi-layer tenancy via `LayerDefinition`
 - `#[AsTenantLayerStrategy]` attribute for custom layers
-- `TenantRepositoryInterface` for tenant lookup (config or database-backed)
+- `TenantRepositoryInterface` for tenant lookup: the environment by default, or a project's own (database-backed), asked on every request
+- `TenantHostLookupInterface` on that repository, to find a tenant created at runtime by its host
 
 ## Docs
 

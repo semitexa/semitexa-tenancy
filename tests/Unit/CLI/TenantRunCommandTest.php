@@ -9,6 +9,10 @@ use PHPUnit\Framework\TestCase;
 use Semitexa\Tenancy\Application\Console\Command\TenantRunCommand;
 use Semitexa\Tenancy\Context\CoroutineContextStore;
 use Semitexa\Tenancy\Application\Service\ConfigTenantRepository;
+use Semitexa\Core\Event\EventDispatcherInterface;
+use Semitexa\Tenancy\Context\TenantContext;
+use Semitexa\Tenancy\Context\TenantContextStore;
+use Semitexa\Tenancy\Domain\Event\TenantSwitched;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -29,7 +33,7 @@ final class TenantRunCommandTest extends TestCase
             'tenants_compact' => 'acme:Acme Corp:active',
         ]);
 
-        $command = new TenantRunCommand($repo);
+        $command = $this->command($repo);
         $app = new Application();
         $app->add($command);
 
@@ -50,7 +54,7 @@ final class TenantRunCommandTest extends TestCase
             'tenants_compact' => 'suspended:Suspended Corp:suspended',
         ]);
 
-        $command = new TenantRunCommand($repo);
+        $command = $this->command($repo);
         $app = new Application();
         $app->add($command);
 
@@ -88,7 +92,7 @@ final class TenantRunCommandTest extends TestCase
             }
         };
 
-        $runCommand = new TenantRunCommand($repo);
+        $runCommand = $this->command($repo);
         $app = new Application();
         $app->setAutoExit(false);
         $app->add($runCommand);
@@ -111,7 +115,7 @@ final class TenantRunCommandTest extends TestCase
             'tenants_compact' => 'acme:Acme Corp:active',
         ]);
 
-        $runCommand = new TenantRunCommand($repo);
+        $runCommand = $this->command($repo);
         $app = new Application();
         $app->setAutoExit(false);
         $app->add($runCommand);
@@ -135,5 +139,45 @@ final class TenantRunCommandTest extends TestCase
 
         // Context should be cleared after tenant:run completes
         $this->assertNull(CoroutineContextStore::get());
+    }
+
+    /** The container's dispatcher reaches the command: who listens hears the switch and the switch back. */
+    #[Test]
+    public function says_when_it_enters_and_leaves_the_tenant(): void
+    {
+        $command = $this->command(new ConfigTenantRepository(['tenants_compact' => 'acme:Acme Corp:active']));
+        $app = new Application();
+        $app->setAutoExit(false);
+        $app->add($command);
+
+        (new CommandTester($command))->execute(['tenant' => 'acme', 'cmd' => ['list']]);
+
+        $this->assertSame([['default', 'acme'], ['acme', 'default']], $this->switches);
+    }
+
+    /** @var list<array{string, string}> from => to */
+    private array $switches = [];
+
+    private function command(ConfigTenantRepository $tenants): TenantRunCommand
+    {
+        $events = $this->createStub(EventDispatcherInterface::class);
+        $events->method('dispatch')->willReturnCallback(function (object $event): void {
+            if ($event instanceof TenantSwitched) {
+                $this->switches[] = [self::tenantOf($event->previous), self::tenantOf($event->current)];
+            }
+        });
+
+        // As console boot builds it: no constructor arguments, then the injected properties.
+        $command = new TenantRunCommand();
+        foreach (['tenants' => $tenants, 'tenantContextStore' => TenantContextStore::shared(), 'events' => $events] as $name => $service) {
+            (new \ReflectionProperty($command, $name))->setValue($command, $service);
+        }
+
+        return $command;
+    }
+
+    private static function tenantOf(?TenantContext $context): string
+    {
+        return $context?->getTenantId() ?? 'none';
     }
 }

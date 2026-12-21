@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Semitexa\Tenancy\Application\Console\Command;
 
 use Semitexa\Core\Attribute\AsCommand;
+use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Console\BaseCommand;
 use Semitexa\Core\Event\EventDispatcherInterface;
 use Semitexa\Core\Tenant\TenantContextStoreInterface;
 use Semitexa\Tenancy\Context\TenantContext;
-use Semitexa\Tenancy\Context\TenantContextStore;
 use Semitexa\Tenancy\Domain\Event\TenantSwitched;
 use Semitexa\Tenancy\Domain\Contract\TenantRepositoryInterface;
-use Semitexa\Tenancy\Application\Service\TenancyBootstrapper;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -30,21 +29,14 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'tenant:run', description: 'Execute a command in a specific tenant context')]
 class TenantRunCommand extends BaseCommand
 {
-    private TenantRepositoryInterface $repository;
-    private ?EventDispatcherInterface $events;
-    private TenantContextStoreInterface $tenantContextStore;
+    #[InjectAsReadonly]
+    protected TenantRepositoryInterface $tenants;
 
-    public function __construct(
-        ?TenantRepositoryInterface $repository = null,
-        ?EventDispatcherInterface $events = null,
-        ?TenantContextStoreInterface $tenantContextStore = null,
-    ) {
-        parent::__construct();
-        $store = $tenantContextStore ?? TenantContextStore::shared();
-        $this->repository = $repository ?? (new TenancyBootstrapper($store))->getRepository();
-        $this->events = $events;
-        $this->tenantContextStore = $store;
-    }
+    #[InjectAsReadonly]
+    protected TenantContextStoreInterface $tenantContextStore;
+
+    #[InjectAsReadonly]
+    protected EventDispatcherInterface $events;
 
     protected function configure(): void
     {
@@ -62,7 +54,7 @@ class TenantRunCommand extends BaseCommand
         $cmdParts = $input->getArgument('cmd');
 
         // Validate tenant exists and is active
-        $tenant = $this->repository->findActive($tenantId);
+        $tenant = $this->tenants->findActive($tenantId);
 
         if ($tenant === null) {
             $io->error(sprintf('Tenant "%s" not found or not active.', $tenantId));
@@ -74,7 +66,7 @@ class TenantRunCommand extends BaseCommand
         $previous = $this->swapFallback($context);
         $previousEventContext = $previous instanceof TenantContext ? $previous : TenantContext::default();
 
-        $this->events?->dispatch(new TenantSwitched(
+        $this->events->dispatch(new TenantSwitched(
             previous: $previousEventContext,
             current: $context,
         ));
@@ -95,7 +87,7 @@ class TenantRunCommand extends BaseCommand
         } finally {
             $this->swapFallback($previous);
 
-            $this->events?->dispatch(new TenantSwitched(
+            $this->events->dispatch(new TenantSwitched(
                 previous: $context,
                 current: $previousEventContext,
             ));

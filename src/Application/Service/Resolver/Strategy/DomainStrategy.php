@@ -7,6 +7,7 @@ namespace Semitexa\Tenancy\Application\Service\Resolver\Strategy;
 use Semitexa\Tenancy\Domain\Contract\TenantResolverStrategyInterface;
 
 use Semitexa\Core\Request;
+use Semitexa\Tenancy\Application\Service\Resolver\RequestHost;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Application\Service\TenantIdSanitizer;
 
@@ -23,7 +24,7 @@ final class DomainStrategy implements TenantResolverStrategyInterface
         $normalized = [];
 
         foreach ($domainToTenant as $domain => $tenantId) {
-            $domain = $this->normalizeHost($domain);
+            $domain = RequestHost::normalize($domain);
             $tenantId = TenantIdSanitizer::sanitize($tenantId);
 
             if ($domain === null || $tenantId === null) {
@@ -38,25 +39,7 @@ final class DomainStrategy implements TenantResolverStrategyInterface
 
     public function resolve(Request $request): ?TenantContext
     {
-        $host = $request->getServer('HTTP_HOST');
-
-        if ($host === '') {
-            $host = $request->getServer('SERVER_NAME');
-        }
-
-        if ($host === '') {
-            $host = $request->getServer('host');
-        }
-
-        if ($host === '') {
-            $host = $request->getServer('server_name');
-        }
-
-        if ($host === '') {
-            $host = (string) ($request->getHeader('host') ?? '');
-        }
-
-        $host = $this->normalizeHost($host);
+        $host = RequestHost::of($request);
 
         if ($host === null) {
             return null;
@@ -69,28 +52,5 @@ final class DomainStrategy implements TenantResolverStrategyInterface
         }
 
         return TenantContext::fromResolution($tenantId, 'domain', $host);
-    }
-
-    private function normalizeHost(string $host): ?string
-    {
-        $host = strtolower(trim($host));
-
-        if ($host === '') {
-            return null;
-        }
-
-        if ($host[0] === '[') {
-            $endBracketPos = strpos($host, ']');
-
-            if ($endBracketPos === false) {
-                return null;
-            }
-
-            $host = substr($host, 0, $endBracketPos + 1);
-        } else {
-            $host = explode(':', $host, 2)[0];
-        }
-
-        return $host === '' ? null : $host;
     }
 }

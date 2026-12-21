@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- A project can keep its tenants anywhere, a database included, and a site created while the app runs is served on its next request, with no restart. Bind your own `TenantRepositoryInterface` with `#[SatisfiesRepositoryContract]`: the tenant check of every request now asks it. Before, only the scheduler and the per-tenant fan-out did; requests, `tenant:list` and `tenant:run` always read the environment.
+  - Implement `TenantHostLookupInterface` on the same class to say which tenant a host belongs to (`tenantIdForHost()`). Its answer wins over `TENANT_{ID}_DOMAIN` and over `TENANCY_STRATEGY`; for a host it does not know, those decide as before.
+  - Your repository replaces the environment's list: `TENANTS` is not read as well. It is asked on every request, so cache in it if you need to.
+  - With no repository of your own, nothing changes.
+
+### Changed
+- `TenantListCommand` and `TenantRunCommand` take no constructor arguments: they get their services by injection, like every other command.
+
+### Fixed
+- `tenant:run` dispatches `TenantSwitched` when it enters the tenant and when it leaves. From the console it never did: the command was built without the event dispatcher.
+
 ## 2026.12.11.2245 — 2026-12-11
 
 ### Fixed

@@ -89,6 +89,21 @@ final class TenantContext implements TenantContextInterface
     }
 
     /**
+     * This context with another tenant, its other layers kept. The layers of {@see default()}
+     * are not kept: they stand for "nothing was resolved", as in {@see fromResolution()}.
+     */
+    public function withTenant(string $tenantId, string $strategy, ?string $source = null): self
+    {
+        $context = self::fromResolution($tenantId, $strategy, $source);
+        $organization = new OrganizationLayer();
+        if (!$this->hasLayer($organization) || $this->getLayer($organization)?->rawValue() !== 'default') {
+            $context->layers += $this->layers;
+        }
+
+        return $context;
+    }
+
+    /**
      * Organization layer value (tenant id) for backward compatibility.
      * Prefer getLayer(OrganizationLayer())->rawValue() in new code.
      */
