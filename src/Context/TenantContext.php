@@ -90,13 +90,13 @@ final class TenantContext implements TenantContextInterface
 
     /**
      * This context with another tenant, its other layers kept. The layers of {@see default()}
-     * are not kept: they stand for "nothing was resolved", as in {@see fromResolution()}.
+     * itself are not: they stand for "nothing was resolved", as in {@see fromResolution()}. A
+     * context that has no tenant but a layer of its own keeps that layer (review, tenancy#45).
      */
     public function withTenant(string $tenantId, string $strategy, ?string $source = null): self
     {
         $context = self::fromResolution($tenantId, $strategy, $source);
-        $organization = new OrganizationLayer();
-        if (!$this->hasLayer($organization) || $this->getLayer($organization)?->rawValue() !== 'default') {
+        if ($this->layers != self::default()->layers) {
             $context->layers += $this->layers;
         }
 

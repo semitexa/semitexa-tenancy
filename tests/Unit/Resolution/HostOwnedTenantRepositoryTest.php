@@ -130,21 +130,26 @@ final class HostOwnedTenantRepositoryTest extends TestCase
     {
         $sites = new RuntimeTenants();
         $sites->add('new-site', 'new.site.test');
-        $configured = new class implements TenantResolverInterface {
-            public function resolve(Request $request): TenantContext
-            {
-                return new TenantContext(new OrganizationValue('env-site'), LocaleValue::fromCode('uk'));
-            }
-        };
-        $resolver = new HostLookupTenantResolver($sites, $configured);
+        $seen = [];
+        // A configured tenant, and none: the locale resolved beside it stays either way (review, tenancy#45).
+        foreach (['env-site', 'default'] as $organization) {
+            $configured = new class ($organization) implements TenantResolverInterface {
+                public function __construct(private string $organization)
+                {
+                }
 
-        $known = $resolver->resolve($this->request('new.site.test'));
-        $unknown = $resolver->resolve($this->request('other.test'));
+                public function resolve(Request $request): TenantContext
+                {
+                    return new TenantContext(new OrganizationValue($this->organization), LocaleValue::fromCode('uk'));
+                }
+            };
+            $resolver = new HostLookupTenantResolver($sites, $configured);
+            $known = $resolver->resolve($this->request('new.site.test'));
+            $unknown = $resolver->resolve($this->request('other.test'));
+            $seen[$organization] = [$known->getTenantId(), $known->getLayer(new LocaleLayer())?->rawValue(), $unknown->getTenantId(), $unknown->getLayer(new LocaleLayer())?->rawValue()];
+        }
 
-        self::assertSame(
-            ['new-site', 'uk', 'default', 'uk'],
-            [$known->getTenantId(), $known->getLayer(new LocaleLayer())?->rawValue(), $unknown->getTenantId(), $unknown->getLayer(new LocaleLayer())?->rawValue()],
-        );
+        self::assertSame(['env-site' => ['new-site', 'uk', 'default', 'uk'], 'default' => ['new-site', 'uk', 'default', 'uk']], $seen);
     }
 
     /**
