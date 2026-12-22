@@ -283,10 +283,11 @@ final class ConfigTenantRepositoryTest extends TestCase
         ]);
 
         // verify:accept-test-change one tenant under both spellings, not two: work done once per tenant ran twice for it (review, tenancy#47)
-        $this->assertSame(['Clinic'], array_map(static fn (Tenant $t): string => $t->id, $repo->findAll()));
+        // Listed as its requests name it: a sweep under another spelling misses their files and cache keys.
+        $this->assertSame(['clinic'], array_map(static fn (Tenant $t): string => $t->id, $repo->findAll()));
         foreach (['Clinic', 'clinic'] as $spelling) {
             $tenant = $repo->findActive($spelling);
-            $this->assertSame(['Clinic', 'A', ['domain' => 'clinic.test']], [$tenant?->id, $tenant?->name, $tenant?->config]);
+            $this->assertSame(['clinic', 'A', ['domain' => 'clinic.test']], [$tenant?->id, $tenant?->name, $tenant?->config]);
             $this->assertTrue($repo->exists($spelling));
         }
     }
@@ -302,8 +303,9 @@ final class ConfigTenantRepositoryTest extends TestCase
             ]);
 
             $tenant = $repo->find('acme');
-            $this->assertSame([$listed, 'Acme Site', TenantStatus::Suspended], [$tenant?->id, $tenant?->name, $tenant?->status]);
+            $this->assertSame(['acme', 'Acme Site', TenantStatus::Suspended], [$tenant?->id, $tenant?->name, $tenant?->status]);
             $this->assertNull($repo->findActive('acme'));
+            $this->assertNull($repo->findActive($listed));
         }
     }
 }

@@ -24,7 +24,8 @@ use Semitexa\Tenancy\Domain\Model\Tenant;
  * columns ignore case: the first is served, the other is not, and details go to the first only when
  * they name its exact id. A detailed `clinic` beside a listed
  * `Clinic` is no such pair, an environment variable's name cannot say the case: it is that one
- * tenant, found under both spellings and listed once.
+ * tenant, found under both spellings and listed once, as `clinic`: a host arrives in lower case, so
+ * that is the id its requests carry, and its files and cache keys are under it.
  *
  * Details add to the listed tenant: what they do not say (a name, a status) stays as listed.
  */
@@ -36,7 +37,7 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
     /** @var array<string, true> lower-case ids the compact list has in more than one spelling */
     private array $refused = [];
 
-    /** @var array<string, string> the lower-case id details were given under => the listed id they belong to */
+    /** @var array<string, string> the id as listed => the lower-case one its details were given under */
     private array $spelled = [];
 
     public function __construct(array $config)
@@ -57,14 +58,15 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
                     continue;
                 }
                 $own = isset($this->tenants[$id]) ? $id : ($listed[strtolower($id)] ?? $id);
-                if ($own !== $id) {
-                    $this->spelled[$id] = $own;
-                }
                 $known = $this->tenants[$own] ?? null;
-                $this->tenants[$own] = new Tenant(
-                    id: $own,
-                    name: $data['name'] ?? $known->name ?? $own,
-                    status: self::status($own, $data['status'] ?? $known?->status),
+                if ($own !== $id) {
+                    $this->spelled[$own] = $id;
+                    unset($this->tenants[$own]);
+                }
+                $this->tenants[$id] = new Tenant(
+                    id: $id,
+                    name: $data['name'] ?? $known->name ?? $id,
+                    status: self::status($id, $data['status'] ?? $known?->status),
                     config: $data['config'] ?? [],
                 );
             }

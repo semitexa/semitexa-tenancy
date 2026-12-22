@@ -18,7 +18,7 @@
 
 ### Fixed
 - A site that `TENANTS` lists as `suspended` or `deleted` was served all the same once it had a `TENANT_{ID}_*` variable without a status, such as `TENANT_ACME_DOMAIN`. Now the status in `TENANTS` holds, and so does the name; `TENANT_ACME_STATUS` still wins over it. Check `tenant:list` before you update: a site listed as suspended stops being served.
-- A site listed with a capital letter (`TENANTS=Clinic`) that has `TENANT_CLINIC_*` settings was listed twice, as `Clinic` and `clinic`, and background work ran twice for it. Now it is one site, found under both spellings.
+- A site listed with a capital letter (`TENANTS=Clinic`) that has `TENANT_CLINIC_*` settings was listed twice, as `Clinic` and `clinic`, and background work ran twice for it. Now it is one site, found under both spellings and listed as `clinic`, the id its requests have always carried. Work of your own that keeps something under the exact id `Clinic` finds it no longer.
 - Background work done once per tenant no longer runs as `default` when every configured tenant is suspended or deleted: it does not run. An install with no tenants configured still gets its one pass.
 - A host with a trailing dot (`site.test.`) is the same host as without it. It was served with no tenant. The same goes for a dot in `TENANCY_BASE_DOMAIN` and in a tenant's domain; when two tenants have the two spellings, the one without the dot keeps the host.
 - `tenant:run` dispatches `TenantSwitched` when it enters the tenant and when it leaves. From the console it never did: the command was built without the event dispatcher, and the process ended inside the nested command, before the tenant was left.
