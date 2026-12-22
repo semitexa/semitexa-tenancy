@@ -22,7 +22,7 @@ use Semitexa\Tenancy\Domain\Model\Tenant;
  */
 final class TenantFanoutTest extends TestCase
 {
-    private function fanout(array $tenants, RecordingContextStore $store): TenantFanout
+    private function fanout(array $tenants, TenantContextStoreInterface $store): TenantFanout
     {
         $fanout = new TenantFanout();
         (new \ReflectionProperty(TenantFanout::class, 'tenants'))->setValue($fanout, new StubTenantRepository($tenants));
@@ -91,6 +91,28 @@ final class TenantFanoutTest extends TestCase
 
         self::assertSame([], $seen);
         self::assertSame($before, $store->tryGet(), 'the caller keeps its own context');
+    }
+
+    /** Review, tenancy#47: a request's context is locked, and putting it back threw. */
+    #[Test]
+    public function with_no_active_tenant_a_locked_context_is_left_alone(): void
+    {
+        $seen = [];
+        \Swoole\Coroutine\run(function () use (&$seen): void {
+            $store = new \Semitexa\Tenancy\Context\TenantContextStore();
+            $store->set(\Semitexa\Tenancy\Context\TenantContext::fromResolution('caller', 'test'));
+            try {
+                $this->fanout([Tenant::create('dormant', 'Dormant', TenantStatus::Suspended)], $store)
+                    ->eachTenant(static function (string $tenantId) use (&$seen): void {
+                        $seen[] = $tenantId;
+                    });
+            } catch (\Throwable $e) {
+                $seen[] = $e::class;
+            }
+            $seen[] = $store->tryGet()?->getTenantId();
+        });
+
+        self::assertSame(['caller'], $seen);
     }
 
     #[Test]

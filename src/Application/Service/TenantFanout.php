@@ -54,6 +54,9 @@ final class TenantFanout implements TenantFanoutInterface
             $tenants,
             static fn ($tenant): bool => $tenant->status === TenantStatus::Active,
         ));
+        if ($active === []) {
+            return; // before the caller's context is touched: a request's own is locked
+        }
 
         $previous = $this->contextStore->tryGet();
 
