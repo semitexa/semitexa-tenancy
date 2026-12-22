@@ -63,7 +63,7 @@ final class TenantContext implements TenantContextInterface
 
     public function setLayers(TenantLayerValueInterface ...$layers): void
     {
-        $this->unresolved = false;
+        $this->unresolved = $this->unresolved && $layers === [];
         foreach ($layers as $layer) {
             $this->layers[$layer->layer()->id()] = $layer;
         }

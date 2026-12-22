@@ -13,6 +13,7 @@ use Semitexa\Core\Event\EventDispatcherInterface;
 use Semitexa\Core\Lifecycle\CarriedContext;
 use Semitexa\Core\Lifecycle\PerRequestStateRegistry;
 use Semitexa\Core\Support\CoroutineLocal;
+use Semitexa\Core\Tenant\DefaultTenantContext;
 use Semitexa\Core\Tenant\DefaultTenantContextStore;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Context\TenantContextStore;
@@ -243,6 +244,20 @@ final class TenantRunCommandTest extends TestCase
         $this->assertStringContainsString('a listener of TenantSwitched failed: listener failed', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
         $this->assertNull(TenantContextStore::shared()->tryGet());
         $this->assertSame([['default', 'acme']], $this->switches);
+    }
+
+    /** Review, tenancy#45: the store takes any context, so what it held goes back whichever class it is. */
+    #[Test]
+    public function a_context_of_another_class_is_put_back(): void
+    {
+        $command = $this->command(new ConfigTenantRepository(['tenants_compact' => 'acme:Acme Corp:active']));
+        (new Application())->add($command);
+        $held = new DefaultTenantContext();
+        TenantContextStore::shared()->set($held);
+
+        $status = (new CommandTester($command))->execute(['tenant' => 'acme', 'cmd' => ['list']]);
+
+        $this->assertSame([0, $held], [$status, TenantContextStore::shared()->tryGet()]);
     }
 
     private ?string $throwOnEntering = null;

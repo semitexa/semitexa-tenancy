@@ -129,19 +129,21 @@ final class TenantContextTest extends TestCase
         $unresolved = TenantContext::default();
         $touched = TenantContext::default();
         $touched->setLayer(new LocaleLayer(), LocaleValue::fromCode('uk'));
+        $emptied = TenantContext::default();
+        $emptied->setLayers();
         putenv('TENANCY_DEFAULT_LOCALE=english');
         try {
             $seen = array_map(static function (TenantContext $context): array {
                 $acme = $context->withTenant('acme', 'host');
 
                 return [$acme->getTenantId(), $acme->hasLayer(new LocaleLayer()), $acme->getLayer(new LocaleLayer())?->rawValue()];
-            }, ['resolved' => $resolved, 'unresolved' => $unresolved, 'touched' => $touched]);
+            }, ['resolved' => $resolved, 'unresolved' => $unresolved, 'touched' => $touched, 'nothing set' => $emptied]);
         } finally {
             putenv($locale === false ? 'TENANCY_DEFAULT_LOCALE' : 'TENANCY_DEFAULT_LOCALE=' . $locale);
         }
 
         self::assertSame(
-            ['resolved' => ['acme', true, 'uk'], 'unresolved' => ['acme', false, LocaleValue::default()->rawValue()], 'touched' => ['acme', true, 'uk']],
+            ['resolved' => ['acme', true, 'uk'], 'unresolved' => ['acme', false, LocaleValue::default()->rawValue()], 'touched' => ['acme', true, 'uk'], 'nothing set' => ['acme', false, LocaleValue::default()->rawValue()]],
             $seen,
         );
     }

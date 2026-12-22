@@ -8,6 +8,7 @@ use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Console\BaseCommand;
 use Semitexa\Core\Event\EventDispatcherInterface;
+use Semitexa\Core\Tenant\TenantContextInterface;
 use Semitexa\Core\Tenant\TenantContextStoreInterface;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Domain\Event\TenantSwitched;
@@ -106,16 +107,17 @@ class TenantRunCommand extends BaseCommand
         }
     }
 
-    private function swapFallback(?TenantContext $context): ?TenantContext
+    /** @return TenantContextInterface|null what the store held, whichever implementation it is: it goes back as it was */
+    private function swapFallback(?TenantContextInterface $context): ?TenantContextInterface
     {
         $previous = $this->tenantContextStore->tryGet();
 
-        if ($context instanceof TenantContext) {
+        if ($context !== null) {
             $this->tenantContextStore->set($context);
         } else {
             $this->tenantContextStore->clear();
         }
 
-        return $previous instanceof TenantContext ? $previous : null;
+        return $previous;
     }
 }
