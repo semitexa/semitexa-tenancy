@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.22.1750 — 2026-12-22
 
 ### Added
 - A project can keep its tenants anywhere, a database included, and a site created while the app runs is served on its next request, with no restart. Bind your own `TenantRepositoryInterface` with `#[SatisfiesRepositoryContract]`: the tenant check of every request now asks it. Before, only the scheduler and the per-tenant fan-out did; requests, `tenant:list` and `tenant:run` always read the environment.
