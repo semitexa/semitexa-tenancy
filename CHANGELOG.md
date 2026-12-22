@@ -17,6 +17,7 @@
 - Two tenants in `TENANTS` whose ids differ only in case (`Clinic,clinic`) read each other's rows on MySQL. Now the first is served and the other is not, and the log names both. Give the second another id. Until then `TENANT_CLINIC_*` settings are used only when the first is spelled `clinic`: the name of a variable cannot say which of the two it means. The same holds for a tenant repository of your own: do not let it keep such a pair.
 
 ### Fixed
+- Background work done once per tenant no longer runs as `default` when every configured tenant is suspended: it does not run. An install with no tenants configured still gets its one pass.
 - A host with a trailing dot (`site.test.`) is the same host as without it. It was served with no tenant. The same goes for a dot in `TENANCY_BASE_DOMAIN` and in a tenant's domain; when two tenants have the two spellings, the one without the dot keeps the host.
 - `tenant:run` dispatches `TenantSwitched` when it enters the tenant and when it leaves. From the console it never did: the command was built without the event dispatcher, and the process ended inside the nested command, before the tenant was left.
 

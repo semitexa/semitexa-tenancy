@@ -35,21 +35,25 @@ final class TenantFanout implements TenantFanoutInterface
 
     public function eachTenant(\Closure $work): void
     {
-        $active = array_values(array_filter(
-            $this->tenants->findAll(),
-            static fn ($tenant): bool => $tenant->status === TenantStatus::Active,
-        ));
+        $tenants = $this->tenants->findAll();
 
         // Availability guard: tenancy can be installed with an EMPTY registry
         // (e.g. TENANTS unset on a single-user OS build that pulls tenancy
         // transitively). An empty fan-out would silently stop background
         // weaving/ticking, so degrade to a single 'default' pass — matching
         // SingleTenantFanout and TenantContextAccess::tenantIdOrDefault.
-        if ($active === []) {
+        if ($tenants === []) {
             $work('default');
 
             return;
         }
+
+        // Tenants there are, and none active: no pass. As 'default' it would run with nobody's
+        // context bound, for sites that are all switched off.
+        $active = array_values(array_filter(
+            $tenants,
+            static fn ($tenant): bool => $tenant->status === TenantStatus::Active,
+        ));
 
         $previous = $this->contextStore->tryGet();
 
