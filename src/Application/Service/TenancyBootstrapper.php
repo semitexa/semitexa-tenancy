@@ -15,7 +15,9 @@ use Semitexa\Tenancy\Attribute\AsTenancyLayersProvider;
 use Semitexa\Tenancy\Domain\Model\LayerDefinition;
 use Semitexa\Tenancy\Application\Service\TenantResolverHandler;
 use Semitexa\Tenancy\Application\Service\ConfigTenantRepository;
+use Semitexa\Tenancy\Domain\Contract\TenantHostLookupInterface;
 use Semitexa\Tenancy\Domain\Contract\TenantRepositoryInterface;
+use Semitexa\Tenancy\Application\Service\Resolver\HostLookupTenantResolver;
 use Semitexa\Tenancy\Application\Service\Resolver\MultilayerTenantResolver;
 use Semitexa\Tenancy\Application\Service\Resolver\TenantResolverChain;
 use Semitexa\Tenancy\Domain\Contract\TenantResolverInterface;
@@ -31,6 +33,10 @@ use Semitexa\Tenancy\Application\Service\EnvReader;
  *
  * Reads TENANCY_* and TENANTS* environment variables and constructs
  * the full resolution chain, repository, and handler.
+ *
+ * A host that keeps its tenants elsewhere passes its own repository, asked on every request.
+ * When that repository is also a {@see TenantHostLookupInterface}, it alone says whose host a
+ * request came to.
  */
 final class TenancyBootstrapper implements TenancyBootstrapperInterface
 {
@@ -47,11 +53,16 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
         private readonly TenantContextStoreInterface $tenantContextStore,
         ?ClassDiscovery $classDiscovery = null,
         ?EventDispatcherInterface $events = null,
+        ?TenantRepositoryInterface $repository = null,
     ) {
         $this->classDiscovery = $classDiscovery ?? new ClassDiscovery();
         $this->enabled = EnvReader::getBool('TENANCY_ENABLED');
 
-        $this->repository = $this->buildRepository();
+        // The container's own face of the environment is read afresh here: it keeps what it read
+        // first, and this instance stands for the environment as it is now.
+        $this->repository = $repository === null || $repository instanceof EnvironmentTenantRepository
+            ? self::repositoryFromEnvironment()
+            : $repository;
         $this->resolver = $this->buildResolver();
         $this->handler = new TenantResolverHandler(
             resolver: $this->resolver,
@@ -88,6 +99,15 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
     }
 
     private function buildResolver(): TenantResolverInterface
+    {
+        $configured = $this->buildConfiguredResolver();
+
+        return $this->repository instanceof TenantHostLookupInterface
+            ? new HostLookupTenantResolver($this->repository, $configured)
+            : $configured;
+    }
+
+    private function buildConfiguredResolver(): TenantResolverInterface
     {
         $layerDefinitions = $this->discoverLayerDefinitions();
         if ($layerDefinitions !== []) {
@@ -202,11 +222,6 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
         }
 
         return new SubdomainStrategy(baseDomain: $baseDomain);
-    }
-
-    private function buildRepository(): TenantRepositoryInterface
-    {
-        return self::repositoryFromEnvironment();
     }
 
     /**

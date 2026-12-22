@@ -12,13 +12,15 @@ use Semitexa\Core\Lifecycle\TestStateResetRegistry;
 use Semitexa\Core\Tenant\TenantContextStoreInterface;
 use Semitexa\Core\Tenant\TenancyBootstrapperFactoryInterface;
 use Semitexa\Core\Tenant\TenancyBootstrapperInterface;
+use Semitexa\Tenancy\Domain\Contract\TenantRepositoryInterface;
 
 /**
  * Core asks this factory for a bootstrapper on every request
  * (Application::__construct). A TenancyBootstrapper is immutable once built:
- * its resolver/strategies/repository are derived from the environment, which
- * does not change inside a running worker, and its only collaborators are the
- * worker-scoped context store, event dispatcher and class discovery. So the
+ * its resolver/strategies are derived from the environment, which does not
+ * change inside a running worker, and its only collaborators are the
+ * worker-scoped context store, event dispatcher, class discovery and tenant
+ * repository (a host's own one is asked per request, not copied). So the
  * factory builds it once and hands the same instance back for as long as the
  * collaborators it was built from are the ones the container returns —
  * instead of re-scanning getenv() and re-wiring the chain per request.
@@ -37,7 +39,7 @@ final class TenancyBootstrapperFactory implements TenancyBootstrapperFactoryInte
 {
     private ?TenancyBootstrapper $built = null;
 
-    /** @var array{0: TenantContextStoreInterface, 1: ?EventDispatcherInterface, 2: ?ClassDiscovery}|null */
+    /** @var array{0: TenantContextStoreInterface, 1: ?EventDispatcherInterface, 2: ?ClassDiscovery, 3: ?TenantRepositoryInterface}|null */
     private ?array $builtFrom = null;
 
     public function create(ContainerInterface $container): TenancyBootstrapperInterface
@@ -50,16 +52,22 @@ final class TenancyBootstrapperFactory implements TenancyBootstrapperFactoryInte
             ? $container->get(EventDispatcherInterface::class)
             : null;
 
+        $repository = $container->has(TenantRepositoryInterface::class)
+            ? $container->get(TenantRepositoryInterface::class)
+            : null;
+
         /** @var TenantContextStoreInterface $tenantContextStore */
         $tenantContextStore = $container->get(TenantContextStoreInterface::class);
 
         /** @var ClassDiscovery|null $classDiscovery */
         /** @var EventDispatcherInterface|null $events */
-        $from = [$tenantContextStore, $events, $classDiscovery];
+        /** @var TenantRepositoryInterface|null $repository */
+        $from = [$tenantContextStore, $events, $classDiscovery, $repository];
         if ($this->built !== null && $this->builtFrom !== null
             && $this->builtFrom[0] === $from[0]
             && $this->builtFrom[1] === $from[1]
             && $this->builtFrom[2] === $from[2]
+            && $this->builtFrom[3] === $from[3]
         ) {
             return $this->built;
         }
@@ -68,6 +76,7 @@ final class TenancyBootstrapperFactory implements TenancyBootstrapperFactoryInte
             tenantContextStore: $tenantContextStore,
             classDiscovery: $classDiscovery,
             events: $events,
+            repository: $repository,
         );
         $this->built = $bootstrapper;
         $this->builtFrom = $from;
