@@ -8,6 +8,10 @@ use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Console\BaseCommand;
 use Semitexa\Core\Event\EventDispatcherInterface;
+use Semitexa\Core\Tenant\Layer\EnvironmentLayer;
+use Semitexa\Core\Tenant\Layer\LocaleLayer;
+use Semitexa\Core\Tenant\Layer\OrganizationLayer;
+use Semitexa\Core\Tenant\Layer\ThemeLayer;
 use Semitexa\Core\Tenant\TenantContextInterface;
 use Semitexa\Core\Tenant\TenantContextStoreInterface;
 use Semitexa\Tenancy\Context\TenantContext;
@@ -65,7 +69,7 @@ class TenantRunCommand extends BaseCommand
         // Set tenant context for the CLI session, preserving previous
         $context = TenantContext::fromResolution($tenantId, 'cli', 'tenant:run');
         $previous = $this->swapFallback($context);
-        $previousEventContext = $previous instanceof TenantContext ? $previous : TenantContext::default();
+        $previousEventContext = self::forEvent($previous);
 
         $application = $this->getApplication();
         $autoExit = $application?->isAutoExitEnabled() ?? false;
@@ -105,6 +109,26 @@ class TenantRunCommand extends BaseCommand
                 $io->warning(sprintf('Left the tenant context, but a listener of TenantSwitched failed: %s', $e->getMessage()));
             }
         }
+    }
+
+    /**
+     * What the event says of a context the store held. The event carries Tenancy's own class, so
+     * another implementation is described by a copy of the layers it holds (review, tenancy#45).
+     */
+    private static function forEvent(?TenantContextInterface $held): TenantContext
+    {
+        if ($held instanceof TenantContext) {
+            return $held;
+        }
+        $layers = [];
+        foreach ([new OrganizationLayer(), new LocaleLayer(), new EnvironmentLayer(), new ThemeLayer()] as $layer) {
+            $value = $held?->hasLayer($layer) === true ? $held->getLayer($layer) : null;
+            if ($value !== null) {
+                $layers[] = $value;
+            }
+        }
+
+        return $layers === [] ? TenantContext::default() : new TenantContext(...$layers);
     }
 
     /** @return TenantContextInterface|null what the store held, whichever implementation it is: it goes back as it was */

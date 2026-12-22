@@ -15,6 +15,9 @@ use Semitexa\Core\Lifecycle\PerRequestStateRegistry;
 use Semitexa\Core\Support\CoroutineLocal;
 use Semitexa\Core\Tenant\DefaultTenantContext;
 use Semitexa\Core\Tenant\DefaultTenantContextStore;
+use Semitexa\Core\Tenant\Layer\LocaleLayer;
+use Semitexa\Core\Tenant\Layer\LocaleValue;
+use Semitexa\Core\Tenant\Layer\OrganizationValue;
 use Semitexa\Tenancy\Context\TenantContext;
 use Semitexa\Tenancy\Context\TenantContextStore;
 use Semitexa\Tenancy\Domain\Event\TenantSwitched;
@@ -253,14 +256,21 @@ final class TenantRunCommandTest extends TestCase
         $command = $this->command(new ConfigTenantRepository(['tenants_compact' => 'acme:Acme Corp:active']));
         (new Application())->add($command);
         $held = new DefaultTenantContext();
+        $held->setLayers(new OrganizationValue('globex'), LocaleValue::fromCode('uk'));
         TenantContextStore::shared()->set($held);
 
         $status = (new CommandTester($command))->execute(['tenant' => 'acme', 'cmd' => ['list']]);
 
         $this->assertSame([0, $held], [$status, TenantContextStore::shared()->tryGet()]);
+        // And the event names the tenant the store holds again, not the default one.
+        $this->assertSame([['globex', 'acme'], ['acme', 'globex']], $this->switches);
+        $this->assertSame('uk', $this->entered?->getLayer(new LocaleLayer())?->rawValue());
     }
 
     private ?string $throwOnEntering = null;
+
+    /** The context the last switch entered. */
+    private ?TenantContext $entered = null;
 
     /** @var list<array{string, string}> from => to */
     private array $switches = [];
@@ -273,6 +283,7 @@ final class TenantRunCommandTest extends TestCase
                 if (self::tenantOf($event->current) === $this->throwOnEntering) {
                     throw new \RuntimeException('listener failed');
                 }
+                $this->entered = $event->current;
                 $this->switches[] = [self::tenantOf($event->previous), self::tenantOf($event->current)];
             }
         });

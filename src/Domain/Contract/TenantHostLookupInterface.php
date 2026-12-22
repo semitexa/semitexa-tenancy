@@ -22,7 +22,8 @@ namespace Semitexa\Tenancy\Domain\Contract;
 interface TenantHostLookupInterface
 {
     /**
-     * @param string $host lowercase, no port, no trailing dot
+     * @param string $host lowercase, no port, no trailing dot. The client sent it: its length and
+     *        characters are checked, not that it is a well-formed name, so only look it up.
      * @return ?string the tenant's id; null when the host is no tenant's. Whether that tenant is
      *         active is asked separately ({@see TenantRepositoryInterface::findActive()}).
      */
