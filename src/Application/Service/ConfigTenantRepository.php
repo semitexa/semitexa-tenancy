@@ -21,7 +21,8 @@ use Semitexa\Tenancy\Domain\Model\Tenant;
  *    Passed as $config['tenants'].
  *
  * Two ids of the compact list that differ only in case are one tenant to MySQL, whose tenant
- * columns ignore case: the first is served, the other is not. A detailed `clinic` beside a listed
+ * columns ignore case: the first is served, the other is not, and details go to the first only when
+ * they name its exact id. A detailed `clinic` beside a listed
  * `Clinic` is no such pair: an environment variable's name cannot say the case.
  */
 final class ConfigTenantRepository implements TenantRepositoryInterface
@@ -29,7 +30,7 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
     /** @var array<string, Tenant> */
     private array $tenants = [];
 
-    /** @var array<string, true> ids of the compact list that differ from an earlier one only in case */
+    /** @var array<string, true> lower-case ids the compact list has in more than one spelling */
     private array $refused = [];
 
     public function __construct(array $config)
@@ -40,7 +41,8 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
 
         if (isset($config['tenants']) && is_array($config['tenants'])) {
             foreach ($config['tenants'] as $id => $data) {
-                if (isset($this->refused[$id])) {
+                // Whose they are cannot be told: a variable's name is upper case for both of the pair.
+                if (isset($this->refused[strtolower((string) $id)]) && !isset($this->tenants[$id])) {
                     continue;
                 }
                 $this->tenants[$id] = new Tenant(
@@ -97,7 +99,7 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
 
             $twin = $listed[strtolower($id)] ??= $id;
             if ($twin !== $id) {
-                $this->refused[$id] = true;
+                $this->refused[strtolower($id)] = true;
                 StaticLoggerBridge::error('tenancy', sprintf(
                     'TENANTS lists "%s" and "%s", which differ only in case: the database reads one\'s rows for the other. "%s" is not served; give it another id.',
                     $twin,

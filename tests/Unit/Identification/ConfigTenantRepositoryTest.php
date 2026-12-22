@@ -253,6 +253,26 @@ final class ConfigTenantRepositoryTest extends TestCase
         $this->assertSame('Acme again', $repo->find('acme')?->name, 'the same id twice is the later entry, as before');
     }
 
+    /** The environment gives detail ids in lower case, whatever the listed spelling was. */
+    #[Test]
+    public function details_bring_no_third_spelling_of_a_pair_and_reach_the_first_by_its_exact_id(): void
+    {
+        $slot = new \ReflectionProperty(StaticLoggerBridge::class, 'logger');
+        $before = $slot->getValue();
+        StaticLoggerBridge::set($this->createStub(LoggerInterface::class));
+        try {
+            $served = static fn (string $listed): array => array_map(
+                static fn (Tenant $t): array => [$t->id, $t->name],
+                (new ConfigTenantRepository(['tenants_compact' => $listed, 'tenants' => ['clinic' => ['name' => 'Detailed']]]))->findAll(),
+            );
+
+            $this->assertSame([['Clinic', 'A']], $served('Clinic:A,CLINIC:B'));
+            $this->assertSame([['clinic', 'Detailed']], $served('clinic:A,Clinic:B'));
+        } finally {
+            $slot->setValue(null, $before);
+        }
+    }
+
     /** TENANT_CLINIC_DOMAIN beside TENANTS=Clinic is that site's own setting, and its host goes on being served. */
     #[Test]
     public function details_of_a_listed_id_in_another_case_stay_served(): void
