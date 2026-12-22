@@ -7,6 +7,7 @@
   - Implement `TenantHostLookupInterface` on the same class to say which tenant a host belongs to (`tenantIdForHost()`). It is then the only one to say so: a host it does not know has no tenant, and `TENANT_{ID}_DOMAIN`, `TENANCY_BASE_DOMAIN` and `TENANCY_STRATEGY` do not choose one.
   - Your repository replaces the environment's list: `TENANTS` is not read as well. It is asked on every request, so cache in it if you need to.
   - With no repository of your own, nothing changes.
+- `TenantDirectory` answers core's `TenantDirectoryInterface` (does a tenant exist, is it active) from the tenant repository, your own one included. A site suspended while its pages are open gets no more live updates: each open stream is closed at its next update. Before, only new requests were refused.
 
 ### Changed
 - `TenantListCommand` and `TenantRunCommand` take no constructor arguments: they get their services by injection, like every other command.
