@@ -65,6 +65,30 @@ final class BareCoreStoreSeesTheActiveTenantTest extends TestCase
         DefaultTenantContextStore::readOutsideCoroutineFrom($this->readerBefore);
     }
 
+    /** Review, tenancy#47: a request's context is locked, and a fan-out with no active tenant threw putting it back. */
+    #[Test]
+    public function a_fan_out_with_no_active_tenant_leaves_a_locked_context_alone(): void
+    {
+        $seen = [];
+        \Swoole\Coroutine\run(static function () use (&$seen): void {
+            $store = new TenantContextStore();
+            $store->set(\Semitexa\Tenancy\Context\TenantContext::fromResolution('caller', 'test'));
+            $fanout = new \Semitexa\Tenancy\Application\Service\TenantFanout();
+            self::property($fanout::class, 'tenants')->setValue($fanout, new \Semitexa\Tenancy\Application\Service\ConfigTenantRepository(['tenants_compact' => 'dormant:Dormant:suspended']));
+            self::property($fanout::class, 'contextStore')->setValue($fanout, $store);
+            try {
+                $fanout->eachTenant(static function (string $tenantId) use (&$seen): void {
+                    $seen[] = $tenantId;
+                });
+            } catch (\Throwable $e) {
+                $seen[] = $e::class;
+            }
+            $seen[] = $store->tryGet()?->getTenantId();
+        });
+
+        self::assertSame(['caller'], $seen);
+    }
+
     #[Test]
     public function the_slot_is_cores_constant_not_a_copy_of_its_text(): void
     {

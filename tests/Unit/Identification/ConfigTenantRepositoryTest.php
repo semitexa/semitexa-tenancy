@@ -6,8 +6,11 @@ namespace Semitexa\Tenancy\Tests\Unit\Identification;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Log\LoggerInterface;
+use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Tenancy\Application\Service\ConfigTenantRepository;
 use Semitexa\Tenancy\Domain\Enum\TenantStatus;
+use Semitexa\Tenancy\Domain\Model\Tenant;
 
 final class ConfigTenantRepositoryTest extends TestCase
 {
@@ -224,5 +227,85 @@ final class ConfigTenantRepositoryTest extends TestCase
         $this->assertNotNull($acme);
         $this->assertSame('Detailed Name', $acme->name);
         $this->assertSame(TenantStatus::Suspended, $acme->status);
+    }
+
+    /** tk-orm-tenant-scope-ignores-case: MySQL compares tenant columns without case, so such a pair shares its rows. */
+    #[Test]
+    public function of_two_listed_ids_that_differ_only_in_case_the_first_is_served(): void
+    {
+        $slot = new \ReflectionProperty(StaticLoggerBridge::class, 'logger');
+        $before = $slot->getValue();
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with($this->stringContains('"Clinic" and "clinic"'));
+        StaticLoggerBridge::set($logger);
+        try {
+            $repo = new ConfigTenantRepository([
+                'tenants_compact' => 'Clinic:A:active,acme:Acme,clinic:B:active,acme:Acme again',
+                // Its details must not bring it back.
+                'tenants' => ['clinic' => ['name' => 'B', 'status' => 'active']],
+            ]);
+        } finally {
+            $slot->setValue(null, $before);
+        }
+
+        $this->assertSame(['Clinic', 'acme'], array_map(static fn (Tenant $t): string => $t->id, $repo->findAll()));
+        $this->assertFalse($repo->exists('clinic'));
+        $this->assertSame('Acme again', $repo->find('acme')?->name, 'the same id twice is the later entry, as before');
+    }
+
+    /** The environment gives detail ids in lower case, whatever the listed spelling was. */
+    #[Test]
+    public function details_bring_no_third_spelling_of_a_pair_and_reach_the_first_by_its_exact_id(): void
+    {
+        $slot = new \ReflectionProperty(StaticLoggerBridge::class, 'logger');
+        $before = $slot->getValue();
+        StaticLoggerBridge::set($this->createStub(LoggerInterface::class));
+        try {
+            $served = static fn (string $listed): array => array_map(
+                static fn (Tenant $t): array => [$t->id, $t->name],
+                (new ConfigTenantRepository(['tenants_compact' => $listed, 'tenants' => ['clinic' => ['name' => 'Detailed']]]))->findAll(),
+            );
+
+            $this->assertSame([['Clinic', 'A']], $served('Clinic:A,CLINIC:B'));
+            $this->assertSame([['clinic', 'Detailed']], $served('clinic:A,Clinic:B'));
+        } finally {
+            $slot->setValue(null, $before);
+        }
+    }
+
+    /** TENANT_CLINIC_DOMAIN beside TENANTS=Clinic is that site's own setting, and its host goes on being served. */
+    #[Test]
+    public function details_of_a_listed_id_in_another_case_stay_served(): void
+    {
+        $repo = new ConfigTenantRepository([
+            'tenants_compact' => 'Clinic:A:active',
+            'tenants' => ['clinic' => ['config' => ['domain' => 'clinic.test']]],
+        ]);
+
+        // verify:accept-test-change one tenant under both spellings, not two: work done once per tenant ran twice for it (review, tenancy#47)
+        // Listed as its requests name it: a sweep under another spelling misses their files and cache keys.
+        $this->assertSame(['clinic'], array_map(static fn (Tenant $t): string => $t->id, $repo->findAll()));
+        foreach (['Clinic', 'clinic'] as $spelling) {
+            $tenant = $repo->findActive($spelling);
+            $this->assertSame(['clinic', 'A', ['domain' => 'clinic.test']], [$tenant?->id, $tenant?->name, $tenant?->config]);
+            $this->assertTrue($repo->exists($spelling));
+        }
+    }
+
+    /** A domain set for a suspended site made it active again, and dropped its name. */
+    #[Test]
+    public function details_that_say_no_status_leave_the_listed_one(): void
+    {
+        foreach (['acme', 'Acme'] as $listed) {
+            $repo = new ConfigTenantRepository([
+                'tenants_compact' => $listed . ':Acme Site:suspended',
+                'tenants' => ['acme' => ['config' => ['domain' => 'acme.test']]],
+            ]);
+
+            $tenant = $repo->find('acme');
+            $this->assertSame(['acme', 'Acme Site', TenantStatus::Suspended], [$tenant?->id, $tenant?->name, $tenant?->status]);
+            $this->assertNull($repo->findActive('acme'));
+            $this->assertNull($repo->findActive($listed));
+        }
     }
 }

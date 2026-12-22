@@ -19,11 +19,26 @@ use Semitexa\Tenancy\Domain\Model\Tenant;
  *
  * 2. Detailed array: ['id' => ['name' => '...', 'status' => '...', 'config' => [...]]]
  *    Passed as $config['tenants'].
+ *
+ * Two ids of the compact list that differ only in case are one tenant to MySQL, whose tenant
+ * columns ignore case: the first is served, the other is not, and details go to the first only when
+ * they name its exact id. A detailed `clinic` beside a listed
+ * `Clinic` is no such pair, an environment variable's name cannot say the case: it is that one
+ * tenant, found under both spellings and listed once, as `clinic`: a host arrives in lower case, so
+ * that is the id its requests carry, and its files and cache keys are under it.
+ *
+ * Details add to the listed tenant: what they do not say (a name, a status) stays as listed.
  */
 final class ConfigTenantRepository implements TenantRepositoryInterface
 {
     /** @var array<string, Tenant> */
     private array $tenants = [];
+
+    /** @var array<string, true> lower-case ids the compact list has in more than one spelling */
+    private array $refused = [];
+
+    /** @var array<string, string> the id as listed => the lower-case one its details were given under */
+    private array $spelled = [];
 
     public function __construct(array $config)
     {
@@ -32,11 +47,26 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
         }
 
         if (isset($config['tenants']) && is_array($config['tenants'])) {
+            $listed = [];
+            foreach (array_keys($this->tenants) as $id) {
+                $listed[strtolower((string) $id)] = (string) $id;
+            }
             foreach ($config['tenants'] as $id => $data) {
+                $id = (string) $id;
+                // Whose they are cannot be told: a variable's name is upper case for both of the pair.
+                if (isset($this->refused[strtolower($id)]) && !isset($this->tenants[$id])) {
+                    continue;
+                }
+                $own = isset($this->tenants[$id]) ? $id : ($listed[strtolower($id)] ?? $id);
+                $known = $this->tenants[$own] ?? null;
+                if ($own !== $id) {
+                    $this->spelled[$own] = $id;
+                    unset($this->tenants[$own]);
+                }
                 $this->tenants[$id] = new Tenant(
                     id: $id,
-                    name: $data['name'] ?? $id,
-                    status: self::status($id, $data['status'] ?? null),
+                    name: $data['name'] ?? $known->name ?? $id,
+                    status: self::status($id, $data['status'] ?? $known?->status),
                     config: $data['config'] ?? [],
                 );
             }
@@ -45,12 +75,12 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
 
     public function find(string $id): ?Tenant
     {
-        return $this->tenants[$id] ?? null;
+        return $this->tenants[$id] ?? $this->tenants[$this->spelled[$id] ?? ''] ?? null;
     }
 
     public function exists(string $id): bool
     {
-        return isset($this->tenants[$id]);
+        return $this->find($id) !== null;
     }
 
     public function findActive(string $id): ?Tenant
@@ -69,6 +99,7 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
     private function parseCompact(string $value): void
     {
         $entries = explode(',', $value);
+        $listed = []; // lower-case id => the id as first written
 
         foreach ($entries as $entry) {
             $entry = trim($entry);
@@ -81,6 +112,19 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
             $id = trim($parts[0]);
 
             if ($id === '') {
+                continue;
+            }
+
+            $twin = $listed[strtolower($id)] ??= $id;
+            if ($twin !== $id) {
+                $this->refused[strtolower($id)] = true;
+                StaticLoggerBridge::error('tenancy', sprintf(
+                    'TENANTS lists "%s" and "%s", which differ only in case: the database reads one\'s rows for the other. "%s" is not served; give it another id.',
+                    $twin,
+                    $id,
+                    $id,
+                ));
+
                 continue;
             }
 

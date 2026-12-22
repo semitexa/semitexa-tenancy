@@ -75,6 +75,25 @@ final class TenantFanoutTest extends TestCase
         self::assertSame(['acme', 'globex'], $reached, 'Globex still runs after Acme throws.');
     }
 
+    /** tk-tenancy-fanout-default-when-all-suspended: with every site switched off the sweep ran as 'default'. */
+    // verify:accept-test-change replaces only_suspended_or_deleted_tenants_also_degrades_to_default: the default pass is for an install with no tenants, as in semitexa-scheduler#46
+    #[Test]
+    public function tenants_that_are_all_suspended_get_no_pass_at_all(): void
+    {
+        $store = new RecordingContextStore();
+        $before = \Semitexa\Tenancy\Context\TenantContext::fromResolution('caller', 'test');
+        $store->set($before);
+        $seen = [];
+        $this->fanout([Tenant::create('dormant', 'Dormant', TenantStatus::Suspended), Tenant::create('gone', 'Gone', TenantStatus::Deleted)], $store)
+            ->eachTenant(function (string $tenantId) use (&$seen): void {
+                $seen[] = $tenantId;
+            });
+
+        self::assertSame([], $seen);
+        self::assertSame($before, $store->tryGet(), 'the caller keeps its own context');
+    }
+
+    // verify:accept-test-change with_no_active_tenant_a_locked_context_is_left_alone moved to BareCoreStoreSeesTheActiveTenantTest, which puts the real store's process state back
     #[Test]
     public function an_empty_registry_degrades_to_a_single_default_pass(): void
     {
@@ -89,22 +108,6 @@ final class TenantFanoutTest extends TestCase
         });
 
         self::assertSame(['default'], $seen, 'Empty registry runs once under the default sentinel.');
-    }
-
-    #[Test]
-    public function only_suspended_or_deleted_tenants_also_degrades_to_default(): void
-    {
-        $store = new RecordingContextStore();
-        $fanout = $this->fanout([
-            Tenant::create('dormant', 'Dormant', TenantStatus::Suspended),
-        ], $store);
-
-        $seen = [];
-        $fanout->eachTenant(function (string $tenantId) use (&$seen): void {
-            $seen[] = $tenantId;
-        });
-
-        self::assertSame(['default'], $seen, 'No ACTIVE tenants → single default pass, not a no-op.');
     }
 
     #[Test]
