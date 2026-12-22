@@ -14,6 +14,7 @@
 
 ### Security
 - With no `TENANCY_BASE_DOMAIN`, a request with `Host: acme.` (a name with only a trailing dot) opened the tenant `acme`. Now it opens none.
+- Two tenants in `TENANTS` whose ids differ only in case (`Clinic,clinic`) read each other's rows on MySQL. Now the first is served and the other is not, and the log names both. Give the second another id. The same holds for a tenant repository of your own: do not let it keep such a pair.
 
 ### Fixed
 - A host with a trailing dot (`site.test.`) is the same host as without it. It was served with no tenant. The same goes for a dot in `TENANCY_BASE_DOMAIN` and in a tenant's domain; when two tenants have the two spellings, the one without the dot keeps the host.

@@ -19,11 +19,18 @@ use Semitexa\Tenancy\Domain\Model\Tenant;
  *
  * 2. Detailed array: ['id' => ['name' => '...', 'status' => '...', 'config' => [...]]]
  *    Passed as $config['tenants'].
+ *
+ * Two ids of the compact list that differ only in case are one tenant to MySQL, whose tenant
+ * columns ignore case: the first is served, the other is not. A detailed `clinic` beside a listed
+ * `Clinic` is no such pair: an environment variable's name cannot say the case.
  */
 final class ConfigTenantRepository implements TenantRepositoryInterface
 {
     /** @var array<string, Tenant> */
     private array $tenants = [];
+
+    /** @var array<string, true> ids of the compact list that differ from an earlier one only in case */
+    private array $refused = [];
 
     public function __construct(array $config)
     {
@@ -33,6 +40,9 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
 
         if (isset($config['tenants']) && is_array($config['tenants'])) {
             foreach ($config['tenants'] as $id => $data) {
+                if (isset($this->refused[$id])) {
+                    continue;
+                }
                 $this->tenants[$id] = new Tenant(
                     id: $id,
                     name: $data['name'] ?? $id,
@@ -69,6 +79,7 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
     private function parseCompact(string $value): void
     {
         $entries = explode(',', $value);
+        $listed = []; // lower-case id => the id as first written
 
         foreach ($entries as $entry) {
             $entry = trim($entry);
@@ -81,6 +92,19 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
             $id = trim($parts[0]);
 
             if ($id === '') {
+                continue;
+            }
+
+            $twin = $listed[strtolower($id)] ??= $id;
+            if ($twin !== $id) {
+                $this->refused[$id] = true;
+                StaticLoggerBridge::error('tenancy', sprintf(
+                    'TENANTS lists "%s" and "%s", which differ only in case: the database reads one\'s rows for the other. "%s" is not served; give it another id.',
+                    $twin,
+                    $id,
+                    $id,
+                ));
+
                 continue;
             }
 

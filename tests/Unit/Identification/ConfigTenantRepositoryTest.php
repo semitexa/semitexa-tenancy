@@ -6,8 +6,11 @@ namespace Semitexa\Tenancy\Tests\Unit\Identification;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Log\LoggerInterface;
+use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Tenancy\Application\Service\ConfigTenantRepository;
 use Semitexa\Tenancy\Domain\Enum\TenantStatus;
+use Semitexa\Tenancy\Domain\Model\Tenant;
 
 final class ConfigTenantRepositoryTest extends TestCase
 {
@@ -224,5 +227,42 @@ final class ConfigTenantRepositoryTest extends TestCase
         $this->assertNotNull($acme);
         $this->assertSame('Detailed Name', $acme->name);
         $this->assertSame(TenantStatus::Suspended, $acme->status);
+    }
+
+    /** tk-orm-tenant-scope-ignores-case: MySQL compares tenant columns without case, so such a pair shares its rows. */
+    #[Test]
+    public function of_two_listed_ids_that_differ_only_in_case_the_first_is_served(): void
+    {
+        $slot = new \ReflectionProperty(StaticLoggerBridge::class, 'logger');
+        $before = $slot->getValue();
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with($this->stringContains('"Clinic" and "clinic"'));
+        StaticLoggerBridge::set($logger);
+        try {
+            $repo = new ConfigTenantRepository([
+                'tenants_compact' => 'Clinic:A:active,acme:Acme,clinic:B:active,acme:Acme again',
+                // Its details must not bring it back.
+                'tenants' => ['clinic' => ['name' => 'B', 'status' => 'active']],
+            ]);
+        } finally {
+            $slot->setValue(null, $before);
+        }
+
+        $this->assertSame(['Clinic', 'acme'], array_map(static fn (Tenant $t): string => $t->id, $repo->findAll()));
+        $this->assertFalse($repo->exists('clinic'));
+        $this->assertSame('Acme again', $repo->find('acme')?->name, 'the same id twice is the later entry, as before');
+    }
+
+    /** TENANT_CLINIC_DOMAIN beside TENANTS=Clinic is that site's own setting, and its host goes on being served. */
+    #[Test]
+    public function details_of_a_listed_id_in_another_case_stay_served(): void
+    {
+        $repo = new ConfigTenantRepository([
+            'tenants_compact' => 'Clinic:A:active',
+            'tenants' => ['clinic' => ['config' => ['domain' => 'clinic.test']]],
+        ]);
+
+        $this->assertNotNull($repo->findActive('Clinic'));
+        $this->assertNotNull($repo->findActive('clinic'));
     }
 }
