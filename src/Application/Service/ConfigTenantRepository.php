@@ -23,7 +23,10 @@ use Semitexa\Tenancy\Domain\Model\Tenant;
  * Two ids of the compact list that differ only in case are one tenant to MySQL, whose tenant
  * columns ignore case: the first is served, the other is not, and details go to the first only when
  * they name its exact id. A detailed `clinic` beside a listed
- * `Clinic` is no such pair: an environment variable's name cannot say the case.
+ * `Clinic` is no such pair, an environment variable's name cannot say the case: it is that one
+ * tenant, found under both spellings and listed once.
+ *
+ * Details add to the listed tenant: what they do not say (a name, a status) stays as listed.
  */
 final class ConfigTenantRepository implements TenantRepositoryInterface
 {
@@ -33,6 +36,9 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
     /** @var array<string, true> lower-case ids the compact list has in more than one spelling */
     private array $refused = [];
 
+    /** @var array<string, string> the lower-case id details were given under => the listed id they belong to */
+    private array $spelled = [];
+
     public function __construct(array $config)
     {
         if (isset($config['tenants_compact']) && $config['tenants_compact'] !== '') {
@@ -40,15 +46,25 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
         }
 
         if (isset($config['tenants']) && is_array($config['tenants'])) {
+            $listed = [];
+            foreach (array_keys($this->tenants) as $id) {
+                $listed[strtolower((string) $id)] = (string) $id;
+            }
             foreach ($config['tenants'] as $id => $data) {
+                $id = (string) $id;
                 // Whose they are cannot be told: a variable's name is upper case for both of the pair.
-                if (isset($this->refused[strtolower((string) $id)]) && !isset($this->tenants[$id])) {
+                if (isset($this->refused[strtolower($id)]) && !isset($this->tenants[$id])) {
                     continue;
                 }
-                $this->tenants[$id] = new Tenant(
-                    id: $id,
-                    name: $data['name'] ?? $id,
-                    status: self::status($id, $data['status'] ?? null),
+                $own = isset($this->tenants[$id]) ? $id : ($listed[strtolower($id)] ?? $id);
+                if ($own !== $id) {
+                    $this->spelled[$id] = $own;
+                }
+                $known = $this->tenants[$own] ?? null;
+                $this->tenants[$own] = new Tenant(
+                    id: $own,
+                    name: $data['name'] ?? $known->name ?? $own,
+                    status: self::status($own, $data['status'] ?? $known?->status),
                     config: $data['config'] ?? [],
                 );
             }
@@ -57,12 +73,12 @@ final class ConfigTenantRepository implements TenantRepositoryInterface
 
     public function find(string $id): ?Tenant
     {
-        return $this->tenants[$id] ?? null;
+        return $this->tenants[$id] ?? $this->tenants[$this->spelled[$id] ?? ''] ?? null;
     }
 
     public function exists(string $id): bool
     {
-        return isset($this->tenants[$id]);
+        return $this->find($id) !== null;
     }
 
     public function findActive(string $id): ?Tenant

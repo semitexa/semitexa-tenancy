@@ -282,7 +282,28 @@ final class ConfigTenantRepositoryTest extends TestCase
             'tenants' => ['clinic' => ['config' => ['domain' => 'clinic.test']]],
         ]);
 
-        $this->assertNotNull($repo->findActive('Clinic'));
-        $this->assertNotNull($repo->findActive('clinic'));
+        // verify:accept-test-change one tenant under both spellings, not two: work done once per tenant ran twice for it (review, tenancy#47)
+        $this->assertSame(['Clinic'], array_map(static fn (Tenant $t): string => $t->id, $repo->findAll()));
+        foreach (['Clinic', 'clinic'] as $spelling) {
+            $tenant = $repo->findActive($spelling);
+            $this->assertSame(['Clinic', 'A', ['domain' => 'clinic.test']], [$tenant?->id, $tenant?->name, $tenant?->config]);
+            $this->assertTrue($repo->exists($spelling));
+        }
+    }
+
+    /** A domain set for a suspended site made it active again, and dropped its name. */
+    #[Test]
+    public function details_that_say_no_status_leave_the_listed_one(): void
+    {
+        foreach (['acme', 'Acme'] as $listed) {
+            $repo = new ConfigTenantRepository([
+                'tenants_compact' => $listed . ':Acme Site:suspended',
+                'tenants' => ['acme' => ['config' => ['domain' => 'acme.test']]],
+            ]);
+
+            $tenant = $repo->find('acme');
+            $this->assertSame([$listed, 'Acme Site', TenantStatus::Suspended], [$tenant?->id, $tenant?->name, $tenant?->status]);
+            $this->assertNull($repo->findActive('acme'));
+        }
     }
 }
