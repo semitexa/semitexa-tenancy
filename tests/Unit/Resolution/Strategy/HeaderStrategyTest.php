@@ -5,9 +5,17 @@ declare(strict_types=1);
 namespace Semitexa\Tenancy\Tests\Unit\Resolution\Strategy;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Request;
+use Semitexa\Core\Tenant\TenantContextAccess;
+use Semitexa\Tenancy\Application\Service\ConfigTenantRepository;
+use Semitexa\Tenancy\Application\Service\LayerStrategy\EnvironmentStrategy;
 use Semitexa\Tenancy\Application\Service\Resolver\Strategy\HeaderStrategy;
+use Semitexa\Tenancy\Application\Service\Resolver\Strategy\QueryParamStrategy;
+use Semitexa\Tenancy\Application\Service\Resolver\TenantResolverChain;
+use Semitexa\Tenancy\Application\Service\TenantResolverHandler;
+use Semitexa\Tenancy\Context\TenantContextStore;
 
 final class HeaderStrategyTest extends TestCase
 {
@@ -110,6 +118,40 @@ final class HeaderStrategyTest extends TestCase
         $this->assertNull((new HeaderStrategy())->resolve($request));
     }
 
+    /** The caller's line and the gateway's come as one list; the caller writes the query too. */
+    #[Test]
+    #[TestWith(['my, acme', 404, null])]
+    #[TestWith([', acme', 404, null])]
+    #[TestWith(['!!!,acme', 404, null])]
+    #[TestWith(['acme, acme', null, 'acme'])]
+    #[TestWith(['', null, 'victim'])]
+    public function a_header_the_caller_sent_too_opens_no_other_tenant(string $header, ?int $status, ?string $tenant): void
+    {
+        $store = new TenantContextStore();
+        $handler = new TenantResolverHandler(
+            new TenantResolverChain([new HeaderStrategy(), new QueryParamStrategy()]),
+            new ConfigTenantRepository(['tenants_compact' => 'my,acme,myacme,victim']),
+            $store,
+        );
+        try {
+            $answer = $handler->handle($this->makeRequest(headers: ['X-Tenant-ID' => $header], query: ['tenant' => 'victim']));
+
+            $this->assertSame([$status, $tenant], [$answer?->getStatusCode(), TenantContextAccess::tenantId($store->tryGet())]);
+        } finally {
+            $store->clear();
+        }
+    }
+
+    #[Test]
+    #[TestWith(['dev, staging', null])]
+    #[TestWith(['staging, staging', 'staging'])]
+    public function two_environments_are_none(string $header, ?string $environment): void
+    {
+        $strategy = new EnvironmentStrategy(new HeaderStrategy(headerName: 'X-Environment'));
+
+        $this->assertSame($environment, $strategy->resolve($this->makeRequest(headers: ['X-Environment' => $header]))?->rawValue());
+    }
+
     #[Test]
     public function honours_the_header_from_a_listed_trusted_proxy(): void
     {
@@ -125,13 +167,13 @@ final class HeaderStrategyTest extends TestCase
     }
 
     /** Loopback by default: a gateway on the same host, which is trusted. */
-    private function makeRequest(array $headers = [], string $remoteAddr = '127.0.0.1'): Request
+    private function makeRequest(array $headers = [], string $remoteAddr = '127.0.0.1', array $query = []): Request
     {
         return new Request(
             method: 'GET',
             uri: '/',
             headers: $headers,
-            query: [],
+            query: $query,
             post: [],
             server: ['remote_addr' => $remoteAddr],
             cookies: [],

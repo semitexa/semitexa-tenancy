@@ -10,6 +10,7 @@ use Semitexa\Core\Tenant\Layer\TenantLayerValueInterface;
 use Semitexa\Core\Tenant\Layer\EnvironmentLayer;
 use Semitexa\Core\Tenant\Layer\EnvironmentValue;
 use Semitexa\Core\Tenant\TenantLayerStrategyInterface;
+use Semitexa\Tenancy\Application\Service\Resolver\Strategy\HeaderStrategy;
 use Semitexa\Tenancy\Domain\Contract\TenantResolverStrategyInterface;
 
 class EnvironmentStrategy implements TenantLayerStrategyInterface
@@ -27,7 +28,7 @@ class EnvironmentStrategy implements TenantLayerStrategyInterface
     {
         $context = $this->resolver->resolve($request);
 
-        if ($context === null || $context->isDefault()) {
+        if ($context === null || $context->isDefault() || $context->tenantId === HeaderStrategy::NOBODY) {
             return null;
         }
 
