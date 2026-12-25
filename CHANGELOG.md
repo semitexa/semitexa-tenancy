@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- A request whose `X-Tenant-ID` names two tenants, the caller's own and the one a trusted gateway added to it, was given a third: `my, acme` opened the tenant `myacme`. It names none now, and the next strategy decides. Let the gateway replace the header, not add to it. The same holds for `X-Environment`.
+
 ## 2026.12.22.1750 — 2026-12-22
 
 ### Added

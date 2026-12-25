@@ -35,7 +35,9 @@ final class HeaderStrategy implements TenantResolverStrategyInterface
 
         $value = $request->getHeader($this->headerName);
 
-        if ($value === null || $value === '') {
+        // A list of two: the caller sent one as well, and the gateway added its own. Neither chooses the tenant
+        // then, and least of all what is left of both once the comma is taken out.
+        if ($value === null || $value === '' || str_contains($value, ',')) {
             return null;
         }
 

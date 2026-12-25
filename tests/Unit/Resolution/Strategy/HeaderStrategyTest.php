@@ -110,6 +110,14 @@ final class HeaderStrategyTest extends TestCase
         $this->assertNull((new HeaderStrategy())->resolve($request));
     }
 
+    /** The caller's line and the gateway's come as one list. */
+    #[Test]
+    public function a_header_the_caller_sent_too_names_no_tenant(): void
+    {
+        $this->assertNull((new HeaderStrategy())->resolve($this->makeRequest(headers: ['X-Tenant-ID' => 'my, acme'])));
+        $this->assertNull((new HeaderStrategy())->resolve($this->makeRequest(headers: ['X-Tenant-ID' => ', acme'])));
+    }
+
     #[Test]
     public function honours_the_header_from_a_listed_trusted_proxy(): void
     {
