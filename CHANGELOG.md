@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Security
-- A request whose `X-Tenant-ID` names two tenants, the caller's own and the one a trusted gateway added to it, was given a third: `my, acme` opened the tenant `myacme`. It names none now, and the next strategy decides. Let the gateway replace the header, not add to it. The same holds for `X-Environment`.
+- A request whose `X-Tenant-ID` names two tenants, the caller's own and the one a trusted gateway added to it, was given a third: `my, acme` opened the tenant `myacme`. It is refused now, as for a tenant that does not exist, whatever its path or query says. Let the gateway replace the header, not add to it. Two different values in `X-Environment` count as none.
 
 ## 2026.12.22.1750 — 2026-12-22
 

@@ -22,6 +22,9 @@ use Semitexa\Tenancy\Application\Service\TenantIdSanitizer;
  */
 final class HeaderStrategy implements TenantResolverStrategyInterface
 {
+    /** What two values in one header come to: an id no tenant has, so the request is refused. */
+    public const NOBODY = ',';
+
     public function __construct(
         private readonly string $headerName = 'X-Tenant-ID',
         private readonly int $maxLength = 64,
@@ -35,13 +38,15 @@ final class HeaderStrategy implements TenantResolverStrategyInterface
 
         $value = $request->getHeader($this->headerName);
 
-        // A list of two: the caller sent one as well, and the gateway added its own. Neither chooses the tenant
-        // then, and least of all what is left of both once the comma is taken out.
-        if ($value === null || $value === '' || str_contains($value, ',')) {
+        if ($value === null || $value === '') {
             return null;
         }
 
-        $tenantId = TenantIdSanitizer::sanitize($value, $this->maxLength);
+        // Two of them: the caller sent one as well, and the gateway added its own. With the comma cleaned away they
+        // would name a third tenant, and passed over they would leave the choice to the path or the query, which
+        // the caller writes too.
+        $named = array_unique(array_map(trim(...), explode(',', $value)));
+        $tenantId = count($named) > 1 ? self::NOBODY : TenantIdSanitizer::sanitize($named[0], $this->maxLength);
 
         if ($tenantId === null) {
             return null;
