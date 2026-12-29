@@ -71,6 +71,7 @@ final class TenancyBootstrapperTest extends TestCase
     {
         yield 'a header' => ['true', 'header', 'header'];
         yield 'the host first, then a path' => ['true', ' subdomain , path', 'path'];
+        yield 'a zero is a name too' => ['true', '0,,', '0'];
         yield 'the host' => ['true', 'subdomain', null];
         yield 'nothing said' => ['true', '', null];
         yield 'tenancy is off' => ['false', 'header', null];

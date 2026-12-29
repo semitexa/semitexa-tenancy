@@ -137,17 +137,17 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
     /**
      * The layers decide, this package's own by the host, so TENANCY_STRATEGY chooses nothing. A project
      * that counts on a header, a path or a query would serve every request as no tenant's, and hear
-     * nothing of it. Once per worker: the bootstrapper is made when a worker starts.
+     * nothing of it. Once per worker: the bootstrapper is made for its first request and kept.
      */
     private function warnOfAStrategyNobodyReads(): void
     {
-        $named = array_filter(array_map(trim(...), explode(',', EnvReader::get('TENANCY_STRATEGY'))));
+        $named = array_filter(array_map(trim(...), explode(',', EnvReader::get('TENANCY_STRATEGY'))), static fn (string $name): bool => $name !== '');
         $notRead = array_values(array_diff($named, ['subdomain']));
         if (!$this->enabled || $notRead === []) {
             return;
         }
         StaticLoggerBridge::warning('tenancy', sprintf(
-            'TENANCY_STRATEGY=%s is not read: the tenant comes from the host. To take it from elsewhere, write a class of your own with #[AsTenancyLayersProvider].',
+            'TENANCY_STRATEGY=%s is not read: the classes with #[AsTenancyLayersProvider] say where the tenant comes from, and the one of semitexa/tenancy asks the host. To take it from elsewhere, write one of your own.',
             implode(',', $notRead),
         ));
     }
