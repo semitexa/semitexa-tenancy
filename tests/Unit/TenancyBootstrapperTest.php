@@ -139,6 +139,19 @@ final class TenancyBootstrapperTest extends TestCase
         }
     }
 
+    /** "default" is no tenant: whoever is asked next may know one, and where nobody does the context has none. */
+    #[Test]
+    public function the_first_that_names_a_tenant_decides(): void
+    {
+        $named = static fn (string ...$tenants): string => (new MultilayerTenantResolver(array_merge(...array_map(PathTenants::named(...), $tenants))))
+            ->resolve(new Request('GET', '/', [], [], [], [], []))->getTenantId();
+
+        self::assertSame('acme', $named('acme', 'globex'));
+        self::assertSame('acme', $named('default', 'acme', 'globex'));
+        self::assertSame('acme', $named('acme', 'default'));
+        self::assertSame('default', $named('default', 'default'));
+    }
+
     /** By its name it would come last, and the package keeps its classes where a project keeps its modules. */
     #[Test]
     public function a_provider_of_the_project_is_asked_before_one_of_a_package(): void
