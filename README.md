@@ -8,7 +8,7 @@ Included in every project created by the installer (https://semitexa.com/install
 
 ## Purpose
 
-Resolves the current tenant of each request from its host: a domain the tenant states, or a subdomain of the base domain. A project takes it from a header, a path or a query with a provider of its own (`#[AsTenancyLayersProvider]`). Stores the resolved tenant in coroutine-safe context for downstream use by ORM, Cache, Storage, and other tenant-aware packages.
+Resolves the current tenant of each request from its host: a domain the tenant states, or a subdomain of the base domain. Where the host names no tenant, a project takes it from a header, a path or a query with a provider of its own (`#[AsTenancyLayersProvider]`), which is asked beside this one. Stores the resolved tenant in coroutine-safe context for downstream use by ORM, Cache, Storage, and other tenant-aware packages.
 
 ## Role in Semitexa
 

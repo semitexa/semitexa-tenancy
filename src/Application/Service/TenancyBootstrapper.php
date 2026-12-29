@@ -147,7 +147,7 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
             return;
         }
         StaticLoggerBridge::warning('tenancy', sprintf(
-            'semitexa/tenancy does not read TENANCY_STRATEGY=%s: the classes with #[AsTenancyLayersProvider] say where the tenant comes from, and its own one asks the host. A project takes the tenant from elsewhere by one of its own.',
+            'semitexa/tenancy does not read TENANCY_STRATEGY=%s: the classes with #[AsTenancyLayersProvider] say where the tenant comes from, and its own one asks the host. Where the host names no tenant, one of the project can take it from elsewhere.',
             implode(',', $notRead),
         ));
     }
