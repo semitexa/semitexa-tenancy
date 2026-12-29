@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `TENANCY_STRATEGY` set to `header`, `path` or `query` is named in the log when a worker starts. It has never been read since the tenant comes from the host, and a project that counted on it served every such request as no tenant's, with no word about it. To take the tenant from elsewhere, write a class of your own with `#[AsTenancyLayersProvider]`; the page "Tenant Context Resolution" shows one.
+
 ## 2026.12.25.2139 — 2026-12-25
 
 ### Security

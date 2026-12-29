@@ -8,7 +8,7 @@ Included in every project created by the installer (https://semitexa.com/install
 
 ## Purpose
 
-Resolves the current tenant per request through a configurable chain of strategies (path, subdomain, header, query param). Stores the resolved tenant in coroutine-safe context for downstream use by ORM, Cache, Storage, and other tenant-aware packages.
+Resolves the current tenant of each request from its host: a domain the tenant states, or a subdomain of the base domain. A project takes it from a header, a path or a query with a provider of its own (`#[AsTenancyLayersProvider]`). Stores the resolved tenant in coroutine-safe context for downstream use by ORM, Cache, Storage, and other tenant-aware packages.
 
 ## Role in Semitexa
 
@@ -17,7 +17,7 @@ Depends on Core. Depended on by ORM, Cache, Search, Media, Scheduler, Workflow, 
 ## Key Features
 
 - `TenancyBootstrapper` builds resolver chain from env config
-- Resolution strategies: path, subdomain, header, query param
+- Resolution by the host; `HeaderStrategy`, `PathStrategy` and `QueryParamStrategy` for a provider of your own
 - `TenantContext` with coroutine-safe `CoroutineContextStore`
 - `TenantResolverChain` composable resolver ordering
 - Multi-layer tenancy via `LayerDefinition`
