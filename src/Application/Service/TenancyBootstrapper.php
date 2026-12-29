@@ -6,6 +6,7 @@ namespace Semitexa\Tenancy\Application\Service;
 
 use Semitexa\Core\Discovery\BootDiagnostics;
 use Semitexa\Core\Discovery\ClassDiscovery;
+use Semitexa\Core\Discovery\SourceOrigin;
 use Semitexa\Core\Event\EventDispatcherInterface;
 use Semitexa\Core\HttpResponse;
 use Semitexa\Core\Log\StaticLoggerBridge;
@@ -147,7 +148,7 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
             return;
         }
         StaticLoggerBridge::warning('tenancy', sprintf(
-            'semitexa/tenancy does not read TENANCY_STRATEGY=%s: the classes with #[AsTenancyLayersProvider] say where the tenant comes from, and its own one asks the host. Where the host names no tenant, one of the project can take it from elsewhere.',
+            'semitexa/tenancy does not read TENANCY_STRATEGY=%s: the classes with #[AsTenancyLayersProvider] say where the tenant comes from, and its own one asks the host. One of the project, asked before it, can take it from elsewhere.',
             implode(',', $notRead),
         ));
     }
@@ -170,7 +171,7 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
         }
 
         $this->classDiscovery->initialize();
-        $providerClasses = $this->classDiscovery->findClassesWithAttribute(AsTenancyLayersProvider::class);
+        $providerClasses = self::inOrder($this->classDiscovery->findClassesWithAttribute(AsTenancyLayersProvider::class));
         $definitions = [];
 
         foreach ($providerClasses as $class) {
@@ -213,6 +214,27 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
 
         self::$discoveredLayerDefinitions = $definitions;
         return $definitions;
+    }
+
+    /**
+     * The first answer for a layer holds, so the project's provider is asked before a package's, and this package's own
+     * last. Discovery gives them in the autoloader's order, which is another one with an optimized autoloader: the same
+     * request had one tenant in development and another in production.
+     *
+     * @param list<string> $providers classes, as discovery gives them: those that load
+     * @return list<string>
+     */
+    private static function inOrder(array $providers): array
+    {
+        $origin = new SourceOrigin();
+        $rank = static fn (string $class): int => match (true) {
+            $class === TenancyLayersProvider::class => 0,
+            class_exists($class) && $origin->isProjectFile((string) (new \ReflectionClass($class))->getFileName()) => 2,
+            default => 1,
+        };
+        usort($providers, static fn (string $a, string $b): int => [$rank($b), $a] <=> [$rank($a), $b]);
+
+        return $providers;
     }
 
     private function buildStrategy(string $name): ?TenantResolverStrategyInterface

@@ -3,7 +3,8 @@
 ## Unreleased
 
 ### Fixed
-- `TENANCY_STRATEGY` set to `header`, `path` or `query` is named in the log at the first request of each worker. It is not read where a class with `#[AsTenancyLayersProvider]` is found, and this package brings one, which asks the host. A project that counted on the setting served every such request as no tenant's, with no word about it. Where the host names no tenant, a class of your own with that attribute can take it from elsewhere; it is asked beside the package's. The page "Tenant Context Resolution" shows one.
+- `TENANCY_STRATEGY` set to `header`, `path` or `query` is named in the log at the first request of each worker. It is not read where a class with `#[AsTenancyLayersProvider]` is found, and this package brings one, which asks the host. A project that counted on the setting served every such request as no tenant's, with no word about it. A class of your own with that attribute can take it from elsewhere, and is asked before the package's. The page "Tenant Context Resolution" shows one.
+- A project with a class of its own with `#[AsTenancyLayersProvider]` could get another tenant for the same request in development than in production. Where that class and the package's both named one, the order of the autoloader decided, and an optimized one has another. The project's class is asked first now, then those of other packages, then this package's, which asks the host. The first that names a tenant decides, as does the first that names a locale, an environment or a theme; it was the last one before, also within one class. **Check** a project whose class names a tenant on a host that belongs to another one (with an optimized autoloader the host used to win), and one whose class has two definitions of the same layer: put the one that should win first.
 
 ## 2026.12.25.2139 — 2026-12-25
 
