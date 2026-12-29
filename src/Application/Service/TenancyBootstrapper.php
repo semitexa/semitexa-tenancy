@@ -8,6 +8,7 @@ use Semitexa\Core\Discovery\BootDiagnostics;
 use Semitexa\Core\Discovery\ClassDiscovery;
 use Semitexa\Core\Event\EventDispatcherInterface;
 use Semitexa\Core\HttpResponse;
+use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Core\Request;
 use Semitexa\Core\Tenant\TenantContextStoreInterface;
 use Semitexa\Core\Tenant\TenancyBootstrapperInterface;
@@ -111,6 +112,8 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
     {
         $layerDefinitions = $this->discoverLayerDefinitions();
         if ($layerDefinitions !== []) {
+            $this->warnOfAStrategyNobodyReads();
+
             return new MultilayerTenantResolver($layerDefinitions);
         }
 
@@ -129,6 +132,24 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
         }
 
         return new TenantResolverChain($strategies);
+    }
+
+    /**
+     * The layers decide, this package's own by the host, so TENANCY_STRATEGY chooses nothing. A project
+     * that counts on a header, a path or a query would serve every request as no tenant's, and hear
+     * nothing of it. Once per worker: the bootstrapper is made for its first request and kept.
+     */
+    private function warnOfAStrategyNobodyReads(): void
+    {
+        $named = array_filter(array_map(trim(...), explode(',', EnvReader::get('TENANCY_STRATEGY'))), static fn (string $name): bool => $name !== '');
+        $notRead = array_values(array_diff($named, ['subdomain']));
+        if (!$this->enabled || $notRead === []) {
+            return;
+        }
+        StaticLoggerBridge::warning('tenancy', sprintf(
+            'semitexa/tenancy does not read TENANCY_STRATEGY=%s: the classes with #[AsTenancyLayersProvider] say where the tenant comes from, and its own one asks the host. Where the host names no tenant, one of the project can take it from elsewhere.',
+            implode(',', $notRead),
+        ));
     }
 
     /**

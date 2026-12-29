@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Semitexa\Tenancy\Tests\Unit;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Discovery\ClassDiscovery;
+use Semitexa\Core\Log\LoggerInterface;
+use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Core\Tenant\Layer\TenantLayerInterface;
 use Semitexa\Core\Tenant\Layer\TenantLayerValueInterface;
 use Semitexa\Tenancy\Attribute\AsTenancyLayersProvider;
@@ -18,11 +21,23 @@ use Semitexa\Tenancy\Application\Service\TenancyBootstrapper;
 
 final class TenancyBootstrapperTest extends TestCase
 {
+    private mixed $foundBefore;
+
+    protected function setUp(): void
+    {
+        $this->foundBefore = self::found()->getValue();
+        self::found()->setValue(null, null);
+    }
+
     protected function tearDown(): void
     {
-        $reflection = new \ReflectionClass(TenancyBootstrapper::class);
-        $property = $reflection->getProperty('discoveredLayerDefinitions');
-        $property->setValue(null, null);
+        self::found()->setValue(null, $this->foundBefore);
+    }
+
+    /** What the process has found once is kept for all of it. */
+    private static function found(): \ReflectionProperty
+    {
+        return new \ReflectionProperty(TenancyBootstrapper::class, 'discoveredLayerDefinitions');
     }
 
     #[Test]
@@ -61,6 +76,40 @@ final class TenancyBootstrapperTest extends TestCase
         $bootstrapper = new TenancyBootstrapper(new TenantContextStore(), $classDiscovery);
 
         $this->assertInstanceOf(TenantResolverChain::class, $bootstrapper->getResolver());
+    }
+
+    /** @return iterable<string, array{string, string, ?string}> */
+    public static function strategies(): iterable
+    {
+        yield 'a header' => ['true', 'header', 'header'];
+        yield 'the host first, then a path' => ['true', ' subdomain , path', 'path'];
+        yield 'a zero is a name too' => ['true', '0,,', '0'];
+        yield 'the host' => ['true', 'subdomain', null];
+        yield 'nothing said' => ['true', '', null];
+        yield 'tenancy is off' => ['false', 'header', null];
+    }
+
+    /** The package's own provider is always there and asks the host, so a strategy named beside it chose nothing, silently. */
+    #[Test]
+    #[DataProvider('strategies')]
+    public function a_strategy_that_is_not_read_is_named_in_the_log(string $enabled, string $strategy, ?string $named): void
+    {
+        $before = ['TENANCY_ENABLED' => getenv('TENANCY_ENABLED'), 'TENANCY_STRATEGY' => getenv('TENANCY_STRATEGY')];
+        $log = $this->createMock(LoggerInterface::class);
+        $log->expects($named === null ? self::never() : self::once())->method('warning')->with(self::stringContains('does not read TENANCY_STRATEGY=' . $named . ':'));
+        $bridge = new \ReflectionProperty(StaticLoggerBridge::class, 'logger');
+        $loggerBefore = $bridge->getValue();
+        putenv('TENANCY_ENABLED=' . $enabled);
+        putenv('TENANCY_STRATEGY=' . $strategy);
+        StaticLoggerBridge::set($log);
+        try {
+            new TenancyBootstrapper(new TenantContextStore());
+        } finally {
+            $bridge->setValue(null, $loggerBefore);
+            foreach ($before as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
     }
 
     #[Test]
