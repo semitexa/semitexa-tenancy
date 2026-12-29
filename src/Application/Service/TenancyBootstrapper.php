@@ -227,9 +227,11 @@ final class TenancyBootstrapper implements TenancyBootstrapperInterface
     private static function inOrder(array $providers): array
     {
         $origin = new SourceOrigin();
-        $rank = static fn (string $class): int => $class === TenancyLayersProvider::class
-            ? -1
-            : (class_exists($class) ? $origin->priorityForFile((string) (new \ReflectionClass($class))->getFileName()) : SourceOrigin::PRIORITY_UNKNOWN);
+        $rank = static fn (string $class): int => match (true) {
+            $class === TenancyLayersProvider::class => 0,
+            class_exists($class) && $origin->isProjectFile((string) (new \ReflectionClass($class))->getFileName()) => 2,
+            default => 1,
+        };
         usort($providers, static fn (string $a, string $b): int => [$rank($b), $a] <=> [$rank($a), $b]);
 
         return $providers;

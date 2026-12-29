@@ -11,6 +11,7 @@ use Semitexa\Core\Discovery\ClassDiscovery;
 use Semitexa\Core\Log\LoggerInterface;
 use Semitexa\Core\Log\StaticLoggerBridge;
 use Semitexa\Core\Request;
+use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Core\Tenant\Layer\OrganizationLayer;
 use Semitexa\Core\Tenant\Layer\OrganizationValue;
 use Semitexa\Core\Tenant\Layer\TenantLayerInterface;
@@ -138,24 +139,30 @@ final class TenancyBootstrapperTest extends TestCase
         }
     }
 
+    /** By its name it would come last, and the package keeps its classes where a project keeps its modules. */
     #[Test]
     public function a_provider_of_the_project_is_asked_before_one_of_a_package(): void
     {
         $root = sys_get_temp_dir() . '/tenants-' . bin2hex(random_bytes(6));
-        $file = $root . '/src/modules/Shop/ZTenants.php';
-        mkdir(dirname($file), 0o700, true);
-        file_put_contents($file, sprintf('<?php final class ZTenants { public function layers(): array { return %s::named("project"); } }', '\\' . PathTenants::class));
+        $files = ['ZProjectTenants' => '/src/ZProjectTenants.php', 'APackageTenants' => '/vendor/acme/plugin/src/modules/Shop/APackageTenants.php'];
+        $project = new \ReflectionProperty(ProjectRoot::class, 'root');
+        $before = $project->getValue();
         try {
-            require $file;
-            $ofTheProject = 'ZTenants';
-            self::assertGreaterThan(PathTenants::class, $ofTheProject, 'by its name it would come last');
-            foreach ([[PathTenants::class, $ofTheProject], [$ofTheProject, PathTenants::class]] as $found) {
-                self::assertSame('project', $this->tenantOf('/globex/orders', $found), implode(', ', $found));
+            foreach ($files as $class => $file) {
+                mkdir(dirname($root . $file), 0o700, true);
+                file_put_contents($root . $file, "<?php final class {$class} { public function layers(): array { return \\" . PathTenants::class . "::named('{$class}'); } }");
+                require $root . $file;
+            }
+            // verify:accept-test-change the names are literals now, so that one sorts after the other needs no assertion
+            $project->setValue(null, (string) realpath($root));
+            foreach ([array_keys($files), array_reverse(array_keys($files))] as $found) {
+                self::assertSame('ZProjectTenants', $this->tenantOf('/globex/orders', $found), implode(', ', $found));
             }
         } finally {
-            unlink($file);
-            foreach (['/src/modules/Shop', '/src/modules', '/src', ''] as $dir) {
-                rmdir($root . $dir);
+            $project->setValue(null, $before);
+            foreach ($files as $file) {
+                @unlink($root . $file);
+                for ($dir = dirname($root . $file); $dir !== dirname($root) && @rmdir($dir); $dir = dirname($dir));
             }
         }
     }
