@@ -16,7 +16,7 @@ use Semitexa\Tenancy\Domain\Model\LayerDefinition;
  * a multilayer TenantContext. Used when TenancyLayersProvider(s) are present.
  *
  * Two definitions may be of one layer: the first that names a value decides, and the ones after it are not asked.
- * The tenant "default" is how a context says that there is none, so it decides only when nobody names another.
+ * An empty name and "default" are how a context says that there is no tenant, so they decide only when nobody names one.
  */
 final class MultilayerTenantResolver implements TenantResolverInterface
 {
@@ -38,7 +38,7 @@ final class MultilayerTenantResolver implements TenantResolverInterface
             }
 
             $value = $strategy->resolve($request);
-            if ($value instanceof OrganizationValue && $value->rawValue() === 'default') {
+            if ($value instanceof OrganizationValue && in_array(trim($value->rawValue()), ['', 'default'], true)) {
                 $none[$layer] = $value;
             } elseif ($value !== null) {
                 $layers[$layer] = $value;

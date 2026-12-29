@@ -139,7 +139,7 @@ final class TenancyBootstrapperTest extends TestCase
         }
     }
 
-    /** "default" is no tenant: whoever is asked next may know one, and where nobody does the context has none. */
+    /** "default" is no tenant, nor is an empty name: whoever is asked next may know one, and where nobody does the context has none. */
     #[Test]
     public function the_first_that_names_a_tenant_decides(): void
     {
@@ -148,6 +148,7 @@ final class TenancyBootstrapperTest extends TestCase
 
         self::assertSame('acme', $named('acme', 'globex'));
         self::assertSame('acme', $named('default', 'acme', 'globex'));
+        self::assertSame('acme', $named('', ' ', 'acme'));
         self::assertSame('acme', $named('acme', 'default'));
         self::assertSame('default', $named('default', 'default'));
     }
