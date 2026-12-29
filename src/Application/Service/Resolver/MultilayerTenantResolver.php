@@ -13,6 +13,8 @@ use Semitexa\Tenancy\Domain\Model\LayerDefinition;
 /**
  * Resolves tenant context by running each layer's strategy and building
  * a multilayer TenantContext. Used when TenancyLayersProvider(s) are present.
+ *
+ * Two definitions may be of one layer: the first that names a value decides, and the ones after it are not asked.
  */
 final class MultilayerTenantResolver implements TenantResolverInterface
 {
@@ -27,13 +29,14 @@ final class MultilayerTenantResolver implements TenantResolverInterface
 
         foreach ($this->layerDefinitions as $definition) {
             $strategy = $definition->strategy;
-            if (!method_exists($strategy, 'resolve')) {
+            $layer = $definition->layer->id();
+            if (isset($layers[$layer]) || !method_exists($strategy, 'resolve')) {
                 continue;
             }
 
             $value = $strategy->resolve($request);
             if ($value !== null) {
-                $layers[] = $value;
+                $layers[$layer] = $value;
             }
         }
 
@@ -41,6 +44,6 @@ final class MultilayerTenantResolver implements TenantResolverInterface
             return TenantContext::default();
         }
 
-        return new TenantContext(...$layers);
+        return new TenantContext(...array_values($layers));
     }
 }

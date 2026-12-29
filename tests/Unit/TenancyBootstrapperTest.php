@@ -10,6 +10,9 @@ use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Discovery\ClassDiscovery;
 use Semitexa\Core\Log\LoggerInterface;
 use Semitexa\Core\Log\StaticLoggerBridge;
+use Semitexa\Core\Request;
+use Semitexa\Core\Tenant\Layer\OrganizationLayer;
+use Semitexa\Core\Tenant\Layer\OrganizationValue;
 use Semitexa\Core\Tenant\Layer\TenantLayerInterface;
 use Semitexa\Core\Tenant\Layer\TenantLayerValueInterface;
 use Semitexa\Tenancy\Attribute\AsTenancyLayersProvider;
@@ -17,7 +20,10 @@ use Semitexa\Tenancy\Context\TenantContextStore;
 use Semitexa\Tenancy\Domain\Model\LayerDefinition;
 use Semitexa\Tenancy\Application\Service\Resolver\MultilayerTenantResolver;
 use Semitexa\Tenancy\Application\Service\Resolver\TenantResolverChain;
+use Semitexa\Tenancy\Application\Service\LayerStrategy\OrganizationStrategy;
+use Semitexa\Tenancy\Application\Service\Resolver\Strategy\PathStrategy;
 use Semitexa\Tenancy\Application\Service\TenancyBootstrapper;
+use Semitexa\Tenancy\Application\Service\TenancyLayersProvider;
 
 final class TenancyBootstrapperTest extends TestCase
 {
@@ -112,6 +118,66 @@ final class TenancyBootstrapperTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{string, string}> */
+    public static function addresses(): iterable
+    {
+        yield 'both name a tenant' => ['/globex/orders', 'globex'];
+        yield 'only the host does' => ['/orders', 'acme'];
+    }
+
+    /**
+     * tk-tenancy-own-provider-loses-to-the-host-by-class-order: the last answer held, in the order the autoloader gives
+     * the classes, which an optimized one changes.
+     */
+    #[Test]
+    #[DataProvider('addresses')]
+    public function a_provider_beside_the_packages_own_is_asked_first_in_whatever_order_they_are_found(string $path, string $tenant): void
+    {
+        foreach ([[PathTenants::class, TenancyLayersProvider::class], [TenancyLayersProvider::class, PathTenants::class]] as $found) {
+            self::assertSame($tenant, $this->tenantOf($path, $found), implode(', ', $found));
+        }
+    }
+
+    #[Test]
+    public function a_provider_of_the_project_is_asked_before_one_of_a_package(): void
+    {
+        $root = sys_get_temp_dir() . '/tenants-' . bin2hex(random_bytes(6));
+        $file = $root . '/src/modules/Shop/ZTenants.php';
+        mkdir(dirname($file), 0o700, true);
+        file_put_contents($file, sprintf('<?php final class ZTenants { public function layers(): array { return %s::named("project"); } }', '\\' . PathTenants::class));
+        try {
+            require $file;
+            $ofTheProject = 'ZTenants';
+            self::assertGreaterThan(PathTenants::class, $ofTheProject, 'by its name it would come last');
+            foreach ([[PathTenants::class, $ofTheProject], [$ofTheProject, PathTenants::class]] as $found) {
+                self::assertSame('project', $this->tenantOf('/globex/orders', $found), implode(', ', $found));
+            }
+        } finally {
+            unlink($file);
+            foreach (['/src/modules/Shop', '/src/modules', '/src', ''] as $dir) {
+                rmdir($root . $dir);
+            }
+        }
+    }
+
+    /** @param list<string> $found the providers, as discovery gives them */
+    private function tenantOf(string $path, array $found): string
+    {
+        self::found()->setValue(null, null);
+        $discovery = $this->createStub(ClassDiscovery::class);
+        $discovery->method('findClassesWithAttribute')->willReturn($found);
+        $before = getenv('TENANCY_BASE_DOMAIN');
+        putenv('TENANCY_BASE_DOMAIN=shop.test');
+        try {
+            $context = (new TenancyBootstrapper(new TenantContextStore(), $discovery))->getResolver()
+                ->resolve(new Request('GET', $path, ['Host' => 'acme.shop.test'], [], [], [], []));
+        } finally {
+            putenv($before === false ? 'TENANCY_BASE_DOMAIN' : 'TENANCY_BASE_DOMAIN=' . $before);
+        }
+
+        return $context->getLayer(new OrganizationLayer())?->rawValue() ?? '';
+    }
+
     #[Test]
     public function a_failing_layer_provider_surfaces_a_boot_diagnostic(): void
     {
@@ -151,6 +217,30 @@ final class TenancyBootstrapperTest extends TestCase
         );
         $this->assertNotSame([], $warnings, 'A provider without layers() must surface a diagnostic.');
         $this->assertStringContainsString('no layers() method', reset($warnings)->message);
+    }
+}
+
+/** Takes the tenant from the first segment of the path, when that is globex. */
+#[AsTenancyLayersProvider]
+final class PathTenants
+{
+    /** @return list<LayerDefinition> */
+    public function layers(): array
+    {
+        return [new LayerDefinition(new OrganizationLayer(), new OrganizationStrategy(new PathStrategy(prefixes: ['globex'])))];
+    }
+
+    /** @return list<LayerDefinition> */
+    public static function named(string $tenant): array
+    {
+        return [new LayerDefinition(new OrganizationLayer(), new class ($tenant) {
+            public function __construct(private readonly string $tenant) {}
+
+            public function resolve(Request $request): OrganizationValue
+            {
+                return new OrganizationValue($this->tenant, $this->tenant);
+            }
+        })];
     }
 }
 
