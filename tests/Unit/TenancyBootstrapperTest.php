@@ -21,11 +21,23 @@ use Semitexa\Tenancy\Application\Service\TenancyBootstrapper;
 
 final class TenancyBootstrapperTest extends TestCase
 {
+    private mixed $foundBefore;
+
+    protected function setUp(): void
+    {
+        $this->foundBefore = self::found()->getValue();
+        self::found()->setValue(null, null);
+    }
+
     protected function tearDown(): void
     {
-        $reflection = new \ReflectionClass(TenancyBootstrapper::class);
-        $property = $reflection->getProperty('discoveredLayerDefinitions');
-        $property->setValue(null, null);
+        self::found()->setValue(null, $this->foundBefore);
+    }
+
+    /** What the process has found once is kept for all of it. */
+    private static function found(): \ReflectionProperty
+    {
+        return new \ReflectionProperty(TenancyBootstrapper::class, 'discoveredLayerDefinitions');
     }
 
     #[Test]
@@ -84,7 +96,7 @@ final class TenancyBootstrapperTest extends TestCase
     {
         $before = ['TENANCY_ENABLED' => getenv('TENANCY_ENABLED'), 'TENANCY_STRATEGY' => getenv('TENANCY_STRATEGY')];
         $log = $this->createMock(LoggerInterface::class);
-        $log->expects($named === null ? self::never() : self::once())->method('warning')->with(self::stringContains('TENANCY_STRATEGY=' . $named . ' is not read'));
+        $log->expects($named === null ? self::never() : self::once())->method('warning')->with(self::stringContains('does not read TENANCY_STRATEGY=' . $named . ':'));
         $bridge = new \ReflectionProperty(StaticLoggerBridge::class, 'logger');
         $loggerBefore = $bridge->getValue();
         putenv('TENANCY_ENABLED=' . $enabled);
