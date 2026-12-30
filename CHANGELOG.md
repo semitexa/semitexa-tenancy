@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.30.0435 — 2026-12-30
 
 ### Fixed
 - `TENANCY_STRATEGY` set to `header`, `path` or `query` is named in the log at the first request of each worker. It is not read where a class with `#[AsTenancyLayersProvider]` is found, and this package brings one, which asks the host. A project that counted on the setting served every such request as no tenant's, with no word about it. A class of your own with that attribute can take it from elsewhere, and is asked before the package's. The page "Tenant Context Resolution" shows one.
